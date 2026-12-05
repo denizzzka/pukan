@@ -533,17 +533,19 @@ package GltfAsset loadGltfAsset(
     }
 
     auto scenes = json["scenes"].byValue.array;
-    enforce(scenes.length == 1);
+    enforce(scenes.length > 0, "glTF has no scenes");
 
+    Node[] sceneRoots;
+    sceneRoots.length = scenes.length;
+    foreach(i, rootScene; scenes)
     {
-        Json rootScene = scenes[ json["scene"].opt!ushort(0) ];
-
-        rootSceneNode.name = rootScene["name"].opt!string;
-        rootSceneNode.trans = Trans.identity;
-        rootSceneNode.childrenNodeIndices = rootScene["nodes"]
-            .byValue.map!((e) => e.get!ushort)
+        sceneRoots[i].name = rootScene["name"].opt!string;
+        sceneRoots[i].trans = Trans.identity;
+        sceneRoots[i].childrenNodeIndices = rootScene["nodes"]
+            .byValue.map!((e) => cast(ushort) e.get!ushort)
             .array;
     }
+    rootSceneNode = sceneRoots[json["scene"].opt!ushort(0)];
 
     auto commandPool = device.createCommandPool();
     auto commandBufs = commandPool.allocateBuffers(1);
@@ -664,6 +666,7 @@ package GltfAsset loadGltfAsset(
     auto asset = new GltfAsset;
     asset.content = ret;
     asset.nodes = nodes;
+    asset.sceneRoots = sceneRoots;
     asset.rootSceneNode = rootSceneNode;
     asset.gpuBuffs.length = ret.bufferViews.length;
     asset.loadStats = stats;
@@ -979,6 +982,7 @@ final class GltfAsset
 {
     GltfContent content;
     Node[] nodes;
+    Node[] sceneRoots;
     Node rootSceneNode;
     BufferPieceOnGPU[] gpuBuffs;
     size_t uploadedBuffers;

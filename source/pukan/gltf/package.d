@@ -169,12 +169,20 @@ class Node : BaseNode
 
 class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
 {
-    /// Hands the static meshes to the parent, unless a skinned one needs the CPU
+    /// Interface overload: the first scene is the default.
     bool eachStaticMesh(scope void delegate(PbrMesh mesh, in Matrix4x4f world) sink)
     {
-        bool skinned;
+        return eachStaticMesh(sink, 0);
+    }
 
-        walkTree!Node(rootSceneNode, Matrix4x4f.identity, n => n.trans.calcMatrix, (n, world, local) {
+    /// Hands the static meshes to the parent, unless a skinned one needs the CPU
+    bool eachStaticMesh(scope void delegate(PbrMesh mesh, in Matrix4x4f world) sink,
+        size_t sceneIndex)
+    {
+        bool skinned;
+        auto root = sceneRoot(sceneIndex);
+
+        walkTree!Node(root, Matrix4x4f.identity, n => n.trans.calcMatrix, (n, world, local) {
             foreach(mesh; n.meshes)
                 if(mesh.hasSkin)
                 {
@@ -189,7 +197,7 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         if(skinned)
             return false;
 
-        walkTree!Node(rootSceneNode, Matrix4x4f.identity, n => n.trans.calcMatrix, (n, world, local) {
+        walkTree!Node(root, Matrix4x4f.identity, n => n.trans.calcMatrix, (n, world, local) {
             foreach(mesh; n.meshes)
                 sink(mesh, world);
 
@@ -204,8 +212,9 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
     private bool uploaded;
     private bool skinsBaked;
 
-    private Node rootSceneNode;
-    private Trans rootSceneNodeTrans;
+    private Node[] sceneRoots;
+    private Trans[] sceneRootTrans;
+    private Node[] instanceNodes;
 
     package GltfContent content;
     alias this = content;
@@ -295,26 +304,34 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         {
             initJointMatricesBuffer(device, asset.nodes);
 
-            Node createNodeHier(ref LoaderNode ln)
+            // One instance per glTF node, shared by every scene. Animations
+            // and skins address nodes by their original index, so the array
+            // must keep that order.
+            instanceNodes.length = asset.nodes.length;
+            foreach(i, ref ln; asset.nodes)
             {
                 auto nn = new Node(ln.payload);
-
-                foreach(idx; ln.childrenNodeIndices)
-                {
-                    auto c = createNodeHier(asset.nodes[idx]);
-                    c.trans = &animation.perNodeTranslations[idx];
-
-                    setupNodeTransFromRoot(c, idx);
-
-                    nn.addChildNode(c);
-                }
-
-                return nn;
+                nn.trans = &animation.perNodeTranslations[i];
+                setupNodeTransFromRoot(nn, i);
+                instanceNodes[i] = nn;
             }
+            foreach(i, ref ln; asset.nodes)
+                foreach(idx; ln.childrenNodeIndices)
+                    instanceNodes[i].addChildNode(instanceNodes[idx]);
 
-            this.rootSceneNode = createNodeHier(asset.rootSceneNode);
-            this.rootSceneNodeTrans = asset.rootSceneNode.trans;
-            this.rootSceneNode.trans = &rootSceneNodeTrans;
+            // A scene root is a light node whose children are the shared
+            // instances listed in that glTF scene.
+            sceneRoots.length = asset.sceneRoots.length;
+            sceneRootTrans.length = asset.sceneRoots.length;
+            foreach(i, ref sr; asset.sceneRoots)
+            {
+                sceneRootTrans[i] = Trans.identity;
+                auto rn = new Node(sr.payload);
+                rn.trans = &sceneRootTrans[i];
+                foreach(idx; sr.childrenNodeIndices)
+                    rn.addChildNode(instanceNodes[idx]);
+                sceneRoots[i] = rn;
+            }
         }
 
         // Textures:
@@ -342,15 +359,16 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
             }
         }
 
-        // Baked skins need the bind-pose joint transforms.
-        this.rootSceneNode.refreshTransFromRootValues;
+        // Baked skins need the bind-pose joint transforms. Every node is
+        // uploaded once even if only one scene draws it.
+        refreshAllSceneTransforms;
 
-        this.rootSceneNode.traversal((node){
+        foreach(node; instanceNodes)
             setUpEachNode(node, device);
-        });
 
         // Raw glTF indices keep the counter-clockwise winding of the file
-        applyWinding!Node(cast(Node) rootSceneNode, true, node => node.trans.calcMatrix);
+        foreach(root; sceneRoots)
+            applyWinding!Node(root, true, node => node.trans.calcMatrix);
     }
 
     protected void initJointMatricesBuffer(LogicalDevice device, LoaderNode[] nodes)
@@ -402,8 +420,8 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
 
     string possibleName() const
     {
-        if(rootSceneNode.name.length)
-            return rootSceneNode.name;
+        if(sceneRoots.length && sceneRoots[0].name.length)
+            return sceneRoots[0].name;
 
         //looking for first mesh name
         foreach(m; meshes)
@@ -525,18 +543,25 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
     }
 
     /// Bounds of the parts that report extents; used for shadows and placement
-    Boxf calcAABB() => collectBounds(false);
+    Boxf calcAABB() => collectBounds(false, 0);
+
+    Boxf calcAABB(size_t sceneIndex) => collectBounds(false, sceneIndex);
 
     Boxf localBounds() => calcAABB;
 
-    /// Bounds for cell placement: a part without bounds still contributes its origin
-    Boxf cellBounds() => collectBounds(true);
+    Boxf localBoundsForScene(size_t sceneIndex) => calcAABB(sceneIndex);
 
-    private Boxf collectBounds(bool byOrigin)
+    /// Bounds for cell placement: a part without bounds still contributes its origin
+    Boxf cellBounds() => collectBounds(true, 0);
+
+    Boxf cellBoundsForScene(size_t sceneIndex) => collectBounds(true, sceneIndex);
+
+    private Boxf collectBounds(bool byOrigin, size_t sceneIndex)
     {
         Boxf result;
+        auto root = sceneRoot(sceneIndex);
 
-        walkTree!Node(rootSceneNode, Matrix4x4f.identity, n => n.trans.calcMatrix, (n, world, local) {
+        walkTree!Node(root, Matrix4x4f.identity, n => n.trans.calcMatrix, (n, world, local) {
             foreach(mesh; n.meshes)
                 mergePartAabb(result, mesh.localAABB, world, byOrigin);
 
@@ -1064,7 +1089,7 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
                 root.transl.z = 0;
             }
 
-            rootSceneNode.refreshTransFromRootValues;
+            refreshAllSceneTransforms;
         }
 
         refreshSkinMatrices(buf);
@@ -1076,6 +1101,39 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
     private void applyAnimation()
     {
         animation.setPose(&animations[$-1], baseNodeTranslations);
+    }
+
+    /// Number of glTF scenes in the file.
+    size_t sceneCount() const
+    {
+        return sceneRoots.length;
+    }
+
+    private Node sceneRoot(size_t index)
+    {
+        import std.exception: enforce;
+
+        enforce(index < sceneRoots.length, "glTF scene index out of range");
+        return sceneRoots[index];
+    }
+
+    /// Number of nodes with meshes reachable from this scene.
+    size_t sceneNodeCount(size_t index)
+    {
+        size_t count;
+        walkTree!Node(sceneRoot(index), Matrix4x4f.identity,
+            n => n.trans.calcMatrix, (n, world, local) {
+                if(n.meshes.length)
+                    ++count;
+                return Walk.descend;
+            });
+        return count;
+    }
+
+    private void refreshAllSceneTransforms()
+    {
+        foreach(root; sceneRoots)
+            root.refreshTransFromRootValues;
     }
 
     bool isBlended() const
@@ -1094,7 +1152,18 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         VkCommandBuffer buf,
         Matrix4x4f trans,
         VkDescriptorSet frameSet,
-        DrawPhase phase = DrawPhase.surface,
+        DrawPhase phase,
+    )
+    {
+        drawingBufferFilling(buf, trans, frameSet, phase, 0);
+    }
+
+    void drawingBufferFilling(
+        VkCommandBuffer buf,
+        Matrix4x4f trans,
+        VkDescriptorSet frameSet,
+        DrawPhase phase,
+        size_t sceneIndex,
     )
     {
         static struct MeshDraw
@@ -1107,8 +1176,9 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         MeshDraw[] draws;
         // The node chain is what `applyWinding` baked into `mesh.mirrored`
         const placedMirror = trans.mirrors;
+        auto root = sceneRoot(sceneIndex);
 
-        walkTree!Node(rootSceneNode, trans, n => n.trans.calcMatrix, (n, world, local) {
+        walkTree!Node(root, trans, n => n.trans.calcMatrix, (n, world, local) {
             debug
                 foreach(mesh; n.meshes)
                     assert(mesh.mirrored == (world.mirrors != placedMirror),
