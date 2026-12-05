@@ -1117,6 +1117,25 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         return sceneRoots[index];
     }
 
+    /// Triangles of the meshes this scene actually draws, counted once.
+    size_t sceneTriangleCount(size_t index)
+    {
+        size_t triangles;
+        walkTree!Node(sceneRoot(index), Matrix4x4f.identity,
+            n => n.trans.calcMatrix, (n, world, local) {
+                if(n.meshIdx >= 0 && n.meshIdx < content.meshes.length)
+                    foreach(primitive; content.meshes[n.meshIdx].primitives)
+                    {
+                        const size_t count = primitive.indicesAccessorIdx >= 0
+                            ? accessors[primitive.indicesAccessorIdx].count
+                            : cast(size_t) primitive.attributes["POSITION"].get!uint;
+                        triangles += count / 3;
+                    }
+                return Walk.descend;
+            });
+        return triangles;
+    }
+
     /// Number of nodes with meshes reachable from this scene.
     size_t sceneNodeCount(size_t index)
     {

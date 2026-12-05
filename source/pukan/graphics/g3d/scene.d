@@ -11,6 +11,7 @@ import pukan.graphics.g3d.axes: Axis;
 import pukan.graphics.g3d.height_fog: HeightFog;
 import pukan.graphics.g3d.ibl: createIblTextures, IblTextures;
 import pukan.graphics.g3d.mesh: MeshResources;
+import pukan.graphics.g3d.stats: beginDrawPhase;
 import pukan.graphics.g3d.occlusion_depth: OcclusionDepth;
 import pukan.graphics.g3d.oit: DepthResolve, OitFrame, OitResolve;
 import pukan.graphics.g3d.pbr.culling: CullFrame, currentCullFrame;
@@ -1261,7 +1262,9 @@ class SceneWith(Modules...)
         transmissionPass = transmissionPassEnabled;
         oitPass = oitEnabled;
 
+        beginDrawPhase(DrawPhase.shadow);
         recordShadow(frame, drawShadow);
+        beginDrawPhase(DrawPhase.surface);
         recordLocal(frame, drawLocal);
         recordFog(frame, views[0].frameSet);
 
@@ -1284,7 +1287,11 @@ class SceneWith(Modules...)
                     auto frameSet = frame.frameSets[view.frameSet].descriptorSet;
 
                     if(pass !is null && pass.drawsCustomPhase)
+                    {
+                        beginDrawPhase(DrawPhase.custom);
                         drawScene(buf, i, view, DrawPhase.custom);
+                        beginDrawPhase(DrawPhase.surface);
+                    }
 
                     drawScene(buf, i, view, DrawPhase.surface);
 
@@ -1294,6 +1301,7 @@ class SceneWith(Modules...)
                     if(pass !is null)
                         pass.beforeBlended(buf, frameSet);
 
+                    beginDrawPhase(DrawPhase.blended);
                     drawScene(buf, i, view, DrawPhase.blended);
 
                     if(pass !is null)
@@ -1329,11 +1337,14 @@ class SceneWith(Modules...)
                 commandBuffer,
                 (ref VkCommandBuffer buf) {
                     if(drawTransmission !is null)
+                    {
+                        beginDrawPhase(DrawPhase.transmission);
                         foreach(i, view; views)
                         {
                             setView(buf, view);
                             drawTransmission(buf, i, view, DrawPhase.transmission);
                         }
+                    }
                 },
             );
 

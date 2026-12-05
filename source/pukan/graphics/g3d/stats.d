@@ -1,5 +1,7 @@
 module pukan.graphics.g3d.stats;
 
+import pukan.vulkan.renderpass: DrawPhase;
+
 /**
     What the draws of one pass cost, counted where the commands are recorded.
 
@@ -37,11 +39,21 @@ struct DrawStats
 
 /// Recording happens on the thread that builds the frame
 private DrawStats submitted;
+private DrawStats[DrawPhase.max + 1] byPhase;
+private DrawPhase activePhase;
 
-/// Clears the counters, so a pass measures on its own
+/// Clears the counters, so a frame measures on its own
 void resetDrawStats()
 {
     submitted = DrawStats.init;
+    byPhase[] = DrawStats.init;
+    activePhase = DrawPhase.surface;
+}
+
+/// Marks which pass the following draw commands belong to.
+void beginDrawPhase(DrawPhase phase)
+{
+    activePhase = phase;
 }
 
 /// Counters gathered since the last reset
@@ -50,10 +62,17 @@ DrawStats drawStats()
     return submitted;
 }
 
+/// Counters of one pass in the current frame
+DrawStats drawStats(DrawPhase phase)
+{
+    return byPhase[phase];
+}
+
 /// Adds one recorded draw to the counters
 package(pukan) void countDraw(size_t instances, size_t triangles)
 {
     submitted.add(1, instances, triangles);
+    byPhase[activePhase].add(1, instances, triangles);
 }
 
 /// Triangles `count` elements of indices or vertices cover
