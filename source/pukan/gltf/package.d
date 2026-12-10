@@ -1324,6 +1324,11 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
             : mode == LightingMode.none ? &pbr.none
             : &pbr.ibl;
 
+        // A mesh may request a depth-biased surface for coplanar geometry.
+        if(phase == DrawPhase.surface && mesh.depthBiasedSurface)
+            return mesh.doubleSided ? &variants.depthBiasedDoubleSided
+                                    : &variants.depthBiasedOpaque;
+
         return selectVariantSlot(*variants, mesh, oit);
     }
 

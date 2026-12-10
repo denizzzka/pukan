@@ -107,6 +107,10 @@ class Mesh
     /// Whether the transform chain that places this mesh mirrors
     bool mirrored;
 
+    /// Draw the surface with a depth bias. Useful for geometry coplanar with
+    /// a face of another mesh; the shadow pass keeps its own bias setting.
+    bool depthBiasedSurface;
+
     /// Godot keeps clockwise triangles and glTF counter-clockwise ones, and
     /// Vulkan's Y-down clip space adds one flip that both then need
     void applyFrontFace(bool mirrored, bool counterClockwiseTriangles)

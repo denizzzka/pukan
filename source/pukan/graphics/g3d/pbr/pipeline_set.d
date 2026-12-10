@@ -421,6 +421,25 @@ private struct PbrPipelineBuilder
             cullMode: VK_CULL_MODE_NONE,
             alphaToCoverage: VK_TRUE,
         ));
+        // In reverse Z a positive bias pulls coplanar fragments towards the
+        // camera. Without it embedded plates lose the depth test against the
+        // concrete face and appear as a striped comb.
+        const depthBiasedOpaque = declare(" depth biased", stages, FixedState(
+            frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            alphaToCoverage: VK_TRUE,
+            depthBiasEnable: VK_TRUE,
+            depthBiasConstantFactor: 2.0f,
+            depthBiasSlopeFactor: 1.0f,
+        ));
+        const depthBiasedDoubleSided = declare(" double sided depth biased", stages, FixedState(
+            frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            cullMode: VK_CULL_MODE_NONE,
+            alphaToCoverage: VK_TRUE,
+            depthBiasEnable: VK_TRUE,
+            depthBiasConstantFactor: 2.0f,
+            depthBiasSlopeFactor: 1.0f,
+        ));
+
         const blend = declare(" blend", stages, FixedState(
             frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE,
             blendEnable: VK_TRUE,
@@ -451,6 +470,8 @@ private struct PbrPipelineBuilder
         result.doubleSidedBlend = LazyPipeline(pipelines, doubleSidedBlend, renderPass, 1);
         result.oit = LazyPipeline(pipelines, oit, renderPass, 1);
         result.doubleSidedOit = LazyPipeline(pipelines, doubleSidedOit, renderPass, 1);
+        result.depthBiasedOpaque = LazyPipeline(pipelines, depthBiasedOpaque, renderPass, 1);
+        result.depthBiasedDoubleSided = LazyPipeline(pipelines, depthBiasedDoubleSided, renderPass, 1);
 
         return result;
     }

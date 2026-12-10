@@ -158,6 +158,12 @@ struct PbrPipelineVariants
     LazyPipeline doubleSidedBlend;
     LazyPipeline oit;
     LazyPipeline doubleSidedOit;
+    /// Surface pipeline for a mesh that requests a depth bias, for geometry
+    /// coplanar with another face.
+    LazyPipeline depthBiasedOpaque;
+
+    /// The same bias when both faces of the mesh are drawn.
+    LazyPipeline depthBiasedDoubleSided;
 }
 
 /// Lighting of the scene, chosen at draw time
