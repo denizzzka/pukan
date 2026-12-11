@@ -285,7 +285,7 @@ void main(string[] args)
     }
 
     writeln("camera: WASD move, right mouse look, middle mouse pan, wheel zoom");
-    writeln("audio: S toggles reverb, P toggles the acoustic log");
+    writeln("audio: M toggles reverb, P toggles the acoustic log");
     writeln("events: X explosion in the hall, V toggles propagation delay and filters");
     writeln("position: L prints exact listener coordinates and the current room");
     if(debugAcoustics)
@@ -700,7 +700,7 @@ extern(C) void onKey(GLFWwindow* window, int key, int, int action, int) nothrow 
             glfwSetWindowShouldClose(window, GLFW_TRUE);
             break;
 
-        case GLFW_KEY_S:
+        case GLFW_KEY_M:
             reverbOn = !reverbOn;
             if(reverbBus !is null)
                 reverbBus.enabled = reverbOn;
