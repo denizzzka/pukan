@@ -67,13 +67,13 @@ struct AcousticRoom
 /// through a doorway does not make the reverb flicker. Water is immediate.
 struct AcousticProbe
 {
-    float maxDistance = 20.0f;
+    float maxDistance = 12.0f;
     float confirmSeconds = 0.3f;
     float smoothing = 5.0f;
 
     private Preset stable = Preset.room;
     private Preset candidate = Preset.room;
-    private float candidateTime;
+    private float candidateTime = 0.0f;
     private float smoothSize = 4.0f;
     private float smoothHeight = 3.0f;
 
@@ -99,8 +99,12 @@ struct AcousticProbe
         float spanZ = maxDistance * 2;
         if(down.hit) floorDistance = down.t;
         if(up.hit) ceilingDistance = up.t;
-        if(left.hit && right.hit) spanX = left.t + right.t;
-        if(front.hit && back.hit) spanZ = front.t + back.t;
+        // An open side is capped at the probe range so a doorway does not make
+        // the next room look like one enormous hall
+        if(left.hit || right.hit)
+            spanX = (left.hit ? left.t : maxDistance) + (right.hit ? right.t : maxDistance);
+        if(front.hit || back.hit)
+            spanZ = (front.hit ? front.t : maxDistance) + (back.hit ? back.t : maxDistance);
 
         const size = min(spanX, spanZ);
         const longSpan = max(spanX, spanZ);
@@ -112,6 +116,7 @@ struct AcousticProbe
         int stoneCount;
         int softCount;
         int tileCount;
+        int concreteCount;
         foreach(hit; rays)
         {
             if(!hit.hit)
@@ -123,7 +128,7 @@ struct AcousticProbe
                 case soft:    softCount++;  break;
                 case tile:    tileCount++;  break;
                 case wood:    softCount++;  break;
-                case concrete: stoneCount++; break;
+                case concrete: concreteCount++; break;
                 case water:
                 case sky:     break;
             }
@@ -145,7 +150,7 @@ struct AcousticProbe
             result.hfScale = 0.55f;
             result.decayHfScale = 0.65f;
         }
-        else if(stoneCount > 0)
+        else if(stoneCount > 0 || concreteCount > 0)
         {
             result.hfScale = 0.75f;
             result.decayHfScale = 0.85f;
@@ -159,17 +164,17 @@ struct AcousticProbe
             wanted = Preset.water;
         else if(open)
             wanted = Preset.open;
-        else if(height > 8.0f || longSpan > 24.0f)
+        else if(height > 5.5f && size > 12.0f)
             wanted = Preset.arena;
-        else if(size < 3.5f && longSpan > 8.0f)
+        else if(size < 4.5f && longSpan > 8.0f)
             wanted = softCount > 0 ? Preset.carpetedHallway : Preset.stoneCorridor;
         else if(height > 4.5f && size > 8.0f)
             wanted = Preset.hallway;
+        else if(tileCount > 0 && height < 4.0f)
+            wanted = Preset.bathroom;
         else if(size < 6.0f && height < 3.5f)
         {
-            if(tileCount > 0)
-                wanted = Preset.bathroom;
-            else if(metalCount > 0)
+            if(metalCount > 0)
                 wanted = Preset.metalRoom;
             else if(softCount > 0)
                 wanted = Preset.carpetedHallway;
@@ -211,4 +216,62 @@ struct AcousticProbe
     {
         return stable;
     }
+}
+
+unittest
+{
+    import dlib.math: translationMatrix;
+    import pukan.physics: Collider, CollisionShape;
+
+    auto world = new CollisionWorld;
+
+    Collider floor;
+    floor.shape = CollisionShape.box(Vector3f(4, 0.2f, 4));
+    floor.transform = translationMatrix(Vector3f(0, -0.1f, 0));
+    const floorId = world.add(floor);
+
+    Collider ceiling;
+    ceiling.shape = CollisionShape.box(Vector3f(4, 0.2f, 4));
+    ceiling.transform = translationMatrix(Vector3f(0, 3.1f, 0));
+    world.add(ceiling);
+
+    foreach(x; [-2.1f, 2.1f])
+    {
+        Collider wall;
+        wall.shape = CollisionShape.box(Vector3f(0.2f, 3.2f, 4));
+        wall.transform = translationMatrix(Vector3f(x, 1.5f, 0));
+        world.add(wall);
+    }
+    foreach(z; [-2.1f, 2.1f])
+    {
+        Collider wall;
+        wall.shape = CollisionShape.box(Vector3f(4, 3.2f, 0.2f));
+        wall.transform = translationMatrix(Vector3f(0, 1.5f, z));
+        world.add(wall);
+    }
+
+    world.build();
+
+    SurfaceTags tags;
+    tags.set(floorId, AcousticSurface.tile);
+
+    AcousticProbe probe;
+    AcousticRoom room;
+    foreach(_; 0 .. 5)
+        room = probe.probe(world, Vector3f(0, 1.3f, 0), tags, 0.1f);
+
+    assert(room.preset == Preset.bathroom);
+    assert(!room.wet);
+    assert(room.height > 2.9f && room.height < 3.3f);
+
+    Collider water;
+    water.shape = CollisionShape.box(Vector3f(2, 0.04f, 2));
+    water.transform = translationMatrix(Vector3f(0, 0.02f, 0));
+    const waterId = world.add(water);
+    world.build();
+    tags.set(waterId, AcousticSurface.water);
+
+    room = probe.probe(world, Vector3f(0, 1.3f, 0), tags, 0.1f);
+    assert(room.wet);
+    assert(room.preset == Preset.water);
 }

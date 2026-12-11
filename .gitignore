@@ -17,3 +17,6 @@ pukan3d-test-*
 
 dub.selections.json
 libpukan_*.a
+
+/audio3d/pukan-audio3d-test-library
+/demo_fog/demo_fog

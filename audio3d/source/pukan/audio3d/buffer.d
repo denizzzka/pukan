@@ -6,8 +6,6 @@ import pukan.audio3d.context: checkError;
 import std.algorithm: clamp;
 import std.exception: enforce;
 import std.math: sin;
-import std.path: buildPath;
-import std.stdio: File;
 
 /// Decoded mono PCM uploaded to OpenAL. Positional sources need mono buffers.
 final class SoundBuffer

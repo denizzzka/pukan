@@ -94,22 +94,22 @@ final class ReverbBus
             alDeleteEffects(1, &effect);
     }
 
-    bool available() const
+    bool available() const nothrow @nogc
     {
         return slot != 0;
     }
 
-    uint slotId() const
+    uint slotId() const nothrow @nogc
     {
         return slot;
     }
 
-    @property bool enabled() const
+    @property bool enabled() const nothrow @nogc
     {
         return on;
     }
 
-    @property void enabled(bool value)
+    @property void enabled(bool value) nothrow @nogc
     {
         on = value;
         if(available)
