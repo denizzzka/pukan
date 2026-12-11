@@ -21,6 +21,7 @@ enum Preset
     water,
 }
 
+/// EAX reverb settings written to an EFX effect, one field per property.
 struct ReverbParams
 {
     float density = 1;
