@@ -76,6 +76,10 @@ bool announcePropagation;
 bool announcePosition;
 bool propagationOn = true;
 bool reverbOn = true;
+int eventVoices = 12;
+float pitchBase = 0.96f;
+float pitchJitter = 0.08f;
+float positionJitter = 0.12f;
 string assetsDir = "../audio3d/assets";
 string audioDevice;
 
@@ -107,6 +111,10 @@ void main(string[] args)
         "debug-acoustics", "print acoustic rooms and listener positions", &debugAcoustics,
         "assets", "directory with the sound samples", &assetsDir,
         "audio-device", "OpenAL device name; omit for the default sink", &audioDevice,
+        "event-voices", "concurrent explosion voices (default: 12)", &eventVoices,
+        "pitch-base", "base pitch of an explosion voice (default: 0.96)", &pitchBase,
+        "pitch-jitter", "random pitch spread (default: 0.08)", &pitchJitter,
+        "position-jitter", "random position spread in metres (default: 0.12)", &positionJitter,
     );
 
     if(getoptResult.helpWanted)
@@ -623,8 +631,11 @@ void setupAudio(bool noReverb)
     doorSource = new SoundSource;
     doorBuffer = loadSample("doorOpen_1.ogg");
 
-    events = new DelayedEventQueue(acousticWorld, reverbBus);
+    events = new DelayedEventQueue(acousticWorld, reverbBus, eventVoices);
     events.debugLog = debugAcoustics;
+    events.pitchBase = pitchBase;
+    events.pitchJitter = pitchJitter;
+    events.positionJitter = positionJitter;
     explosionBuffer = SoundBuffer.proceduralExplosion();
 }
 

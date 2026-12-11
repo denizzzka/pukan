@@ -45,6 +45,11 @@ final class DelayedEventQueue
     float occlusionGain = 0.35f;
     /// Logs every started event with its applied gain.
     bool debugLog;
+    /// Pitch of a voice is `pitchBase + uniform(0, pitchJitter)`.
+    float pitchBase = 0.96f;
+    float pitchJitter = 0.08f;
+    /// Horizontal spread of a voice around its event position.
+    float positionJitter = 0.12f;
 
     private struct Pending
     {
@@ -67,18 +72,20 @@ final class DelayedEventQueue
     double lastGainHf;
     bool lastOccluded;
 
-    this(CollisionWorld world, ReverbBus bus)
+    /// `voiceCount` is the number of events that can sound at once.
+    this(CollisionWorld world, ReverbBus bus, int voiceCount = 12)
     {
         this.world = world;
         this.bus = bus;
 
-        enum sourceCount = 12;
-        foreach(_; 0 .. sourceCount)
+        if(voiceCount < 1)
+            voiceCount = 1;
+        foreach(_; 0 .. voiceCount)
             sources ~= new SoundSource;
 
         if(bus.available)
         {
-            filters.length = sourceCount;
+            filters.length = sources.length;
             foreach(ref generated; filters)
             {
                 alGenFilters(1, &generated);
@@ -86,6 +93,11 @@ final class DelayedEventQueue
             }
             checkError("DelayedEventQueue.this");
         }
+    }
+
+    @property size_t voiceCount() const
+    {
+        return sources.length;
     }
 
     ~this()
@@ -179,9 +191,12 @@ final class DelayedEventQueue
             return;
         }
 
-        source.pitch = 0.96f + uniform(0.0f, 0.08f);
+        source.pitch = pitchBase + uniform(0.0f, pitchJitter);
+        const spread = positionJitter;
         source.position = sound.position + Vector3f(
-            uniform(-0.12f, 0.12f), uniform(-0.05f, 0.05f), uniform(-0.12f, 0.12f));
+            uniform(-spread, spread),
+            uniform(-spread * 0.4f, spread * 0.4f),
+            uniform(-spread, spread));
 
         if(debugLog)
         {
