@@ -168,6 +168,7 @@ final class ReverbBus
 
     private void applyParams(in ReverbParams p)
     {
+        // OpenAL Soft only picks up parameter changes after reattaching.
         alAuxiliaryEffectSloti(slot, alEffectSlotEffect, 0);
 
         alEffectf(effect, alEaxReverbDensity, p.density);
@@ -194,7 +195,7 @@ final class ReverbBus
 private bool blend(ref float current, float target, float alpha)
 {
     const next = current + (target - current) * alpha;
-    const changed = absDifference(next - current) > 0.0005f;
+    const changed = absDifference(next - current) > 0.02f;
     current = next;
     return changed;
 }

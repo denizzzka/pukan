@@ -8,7 +8,7 @@ import pukan.audio3d.context: checkError;
 import pukan.audio3d.reverb: ReverbBus;
 import pukan.audio3d.source: SoundSource;
 import pukan.physics: CollisionWorld;
-import std.algorithm: clamp;
+import std.algorithm: clamp, max;
 import std.random: uniform;
 
 /// Seconds for sound to travel `distance` world units.
@@ -154,6 +154,15 @@ final class DelayedEventQueue
         pending.length = remaining;
     }
 
+    private size_t activeVoiceCount()
+    {
+        size_t count;
+        foreach(source; sources)
+            if(source.playing())
+                count++;
+        return count;
+    }
+
     /// Returns null when every voice is busy, so a playing sound is never cut.
     private SoundSource acquire(out size_t index)
     {
@@ -177,8 +186,10 @@ final class DelayedEventQueue
         lastGainHf = gainHfFor(distance);
         lastOccluded = occluded;
 
+        const active = activeVoiceCount();
         const appliedGain = clamp(sound.gain * (occluded ? occlusionGain : 1.0f)
-            / (1.0f + distance * 0.005f), 0.0f, 2.0f);
+            / (1.0f + distance * 0.005f), 0.0f, 2.0f)
+            / cast(float) max(1, active);
         size_t index;
         auto source = acquire(index);
         if(source is null)
@@ -202,9 +213,9 @@ final class DelayedEventQueue
         {
             import core.time: MonoTime;
             import std.stdio: writefln;
-            writefln("sound event t=%d d=%.3f gain=%.3f hf=%.3f occluded=%s slot=%d",
+            writefln("sound event t=%d d=%.3f gain=%.3f hf=%.3f occluded=%s slot=%d active=%d",
                 (MonoTime.currTime - MonoTime.zero).total!"msecs", distance, appliedGain,
-                lastGainHf, occluded, index);
+                lastGainHf, occluded, index, active);
         }
 
         source.buffer = sound.buffer;

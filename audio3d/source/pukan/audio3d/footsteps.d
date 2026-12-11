@@ -6,6 +6,7 @@ import pukan.audio3d.buffer: SoundBuffer;
 import pukan.audio3d.reverb: ReverbBus;
 import pukan.audio3d.source: SoundSource;
 import pukan.physics.world: CollisionWorld;
+import std.algorithm: max;
 import std.math: sqrt;
 import std.random: uniform;
 
@@ -76,7 +77,12 @@ final class FootstepPlayer
         nextSource = (nextSource + 1) % sources.length;
         source.buffer = available[stepIndex++ % available.length];
         source.pitch = 0.94f + uniform(0.0f, 0.12f);
-        const stepGain = gain * (surface == AcousticSurface.water ? 0.75f : 1.0f);
+        size_t active;
+        foreach(voice; sources)
+            if(voice.playing())
+                active++;
+        const stepGain = gain * (surface == AcousticSurface.water ? 0.75f : 1.0f)
+            / cast(float) max(1, active);
         source.gain = stepGain;
         if(debugLog)
         {
