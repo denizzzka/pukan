@@ -20,3 +20,7 @@ libpukan_*.a
 
 /audio3d/pukan-audio3d-test-library
 /demo_fog/demo_fog
+
+/demo_audio/demo_audio
+
+/demo_audio/pukan_demo_audio

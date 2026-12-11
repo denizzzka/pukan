@@ -1,6 +1,4 @@
 import pukan;
-import pukan.audio3d;
-import pukan.physics: CollisionWorld, Collider, CollisionShape;
 import pukan.graphics.g3d.primitives_tree.cylinder: CylinderRenderer;
 import pukan.graphics.g3d.primitives_tree.sphere: SphereRenderer;
 import pukan.graphics.g3d.primitives_tree.mesh: LitMesh, LitVertex;
@@ -14,7 +12,6 @@ import glfw3.api;
 import std.exception: enforce;
 import std.getopt: defaultGetoptPrinter, getopt;
 import std.meta: AliasSeq;
-import std.path: buildPath;
 import std.string: toStringz;
 import std.stdio;
 
@@ -57,28 +54,6 @@ const(char)*[] glfwExtraExtensions(Modules...)()
 Scene scene;
 FlyCamera camera;
 CameraControls controls;
-
-AudioContext audioContext;
-ReverbBus reverbBus;
-FootstepPlayer footsteps;
-DelayedEventQueue events;
-SoundSource doorSource;
-SoundBuffer doorBuffer;
-SoundBuffer explosionBuffer;
-SurfaceTags surfaceTags;
-CollisionWorld acousticWorld;
-AcousticProbe acousticProbe;
-bool audioWalk;
-bool debugAcoustics;
-bool reverbOn = true;
-bool announceReverb;
-bool announceProbe;
-bool announceExplosion;
-bool announcePropagation;
-bool propagationOn = true;
-string assetsDir = "../audio3d/assets";
-string audioDevice;
-
 bool fogOn = true;
 bool heightFogOn = true;
 bool shadowsOn = true;
@@ -104,7 +79,6 @@ void main(string[] args)
     double density = double.nan;
     double sunIntensity = 8.0;
     double ibl = 0.2;
-    bool noReverb;
 
     auto getoptResult = getopt(
         args,
@@ -119,11 +93,6 @@ void main(string[] args)
         "density", "fog extinction per metre", &density,
         "sun", "sun intensity", &sunIntensity,
         "ibl", "image based lighting intensity", &ibl,
-        "audio-walk", "walk through rooms with dynamic acoustic reverb", &audioWalk,
-        "no-reverb", "start with reverb disabled (s_eax 0)", &noReverb,
-        "debug-acoustics", "print the acoustic probe result on room changes", &debugAcoustics,
-        "assets", "directory with the sound samples", &assetsDir,
-        "audio-device", "OpenAL device name; omit for the default sink", &audioDevice,
     );
 
     if(getoptResult.helpWanted)
@@ -262,9 +231,7 @@ void main(string[] args)
     scene.localShadow.enabled = false;
     scene.sunShadow.fit(Boxf(Vector3f(-14.0f, -2.0f, -14.0f), Vector3f(14.0f, 8.0f, 14.0f)));
 
-    camera = audioWalk
-        ? FlyCamera.lookingAt(Vector3f(0.0f, 1.3f, -10.0f), Vector3f(0.0f, 1.3f, 0.0f), scene.up)
-        : FlyCamera.lookingAt(Vector3f(2.2f, 1.3f, -8.5f), Vector3f(-2.6f, 2.6f, 0.0f), scene.up);
+    camera = FlyCamera.lookingAt(Vector3f(2.2f, 1.3f, -8.5f), Vector3f(-2.6f, 2.6f, 0.0f), scene.up);
     camera.fov = 55.0f;
     camera.speed = 4.0f;
 
@@ -348,41 +315,14 @@ void main(string[] args)
         fogDensity = density;
 
     LitMesh[] meshes;
-    auto instances = audioWalk ? buildAudioHouse(meshes) : buildScene(meshes);
+    auto instances = buildScene(meshes);
     scope(exit) foreach(mesh; meshes) destroy(mesh);
-
-    if(audioWalk)
-    {
-        setupAudio(noReverb);
-        if(debugAcoustics)
-        {
-            writeln("OpenAL device: ", audioContext.deviceName);
-            writeln("OpenAL devices: ", AudioContext.availableDevices());
-        }
-    }
-    scope(exit)
-    {
-        if(doorSource !is null) destroy(doorSource);
-        if(events !is null) destroy(events);
-        if(footsteps !is null) destroy(footsteps);
-        if(reverbBus !is null) destroy(reverbBus);
-        if(audioContext !is null) destroy(audioContext);
-    }
 
     writeln("camera: WASD move, right mouse look, middle mouse pan, wheel zoom, Q/E roll");
     writeln("fog: G toggle, [ ] density, F ground layer, T shadows");
-    if(audioWalk)
-    {
-        writeln("audio: S toggles reverb, P prints the acoustic probe");
-        writeln("events: X explosion in the hall, V toggles propagation delay and filters");
-        writeln("path: concrete room - metal corridor - bathroom - stone hall");
-    }
 
     auto clock = MonoTime.currTime;
     auto previous = clock;
-    float acousticElapsed = 0.0f;
-    Preset lastPreset;
-    bool lastPresetKnown;
     uint frameCount;
     const captureFrame = frames ? frames : 1;
 
@@ -436,64 +376,6 @@ void main(string[] args)
             controls.cursorMoved(cursorX, cursorY, looking, panning);
 
             controls.update(camera, state, dt);
-        }
-
-        if(audioWalk)
-        {
-            audioContext.updateListener(camera.position, camera.forward, camera.up);
-            footsteps.update(camera.position, dt);
-
-            if(announcePropagation)
-            {
-                events.propagationEnabled = propagationOn;
-                announcePropagation = false;
-                writeln("propagation: ", propagationOn ? "on" : "off");
-            }
-            if(announceExplosion)
-            {
-                announceExplosion = false;
-                events.post(
-                    SoundEvent(Vector3f(0, 1.5f, 16.0f), explosionBuffer),
-                    camera.position,
-                );
-                writeln("event: d=", cast(int) events.lastDistance, " m, delay=",
-                    cast(int)(events.lastDelay * 1000.0), " ms, hf=",
-                    cast(float) events.lastGainHf, ", occluded=", events.lastOccluded);
-            }
-            events.update(camera.position);
-
-            acousticElapsed += dt;
-            if(acousticElapsed >= 0.1f)
-            {
-                const room = acousticProbe.probe(
-                    acousticWorld, camera.position, surfaceTags, acousticElapsed);
-                reverbBus.apply(room, acousticElapsed);
-                acousticElapsed = 0.0f;
-
-                if(!lastPresetKnown || room.preset != lastPreset)
-                {
-                    lastPreset = room.preset;
-                    lastPresetKnown = true;
-                    if(doorBuffer !is null)
-                    {
-                        doorSource.buffer = doorBuffer;
-                        doorSource.play();
-                    }
-                    if(debugAcoustics)
-                        writeln("acoustics: ", room);
-                }
-            }
-        }
-
-        if(announceReverb)
-        {
-            writeln("reverb: ", reverbOn ? "on" : "off");
-            announceReverb = false;
-        }
-        if(announceProbe)
-        {
-            writeln("acoustic probe: ", debugAcoustics ? "on" : "off");
-            announceProbe = false;
         }
 
         frameCount++;
@@ -563,144 +445,6 @@ void main(string[] args)
 
     if(screenshotPath.length)
         writeln("screenshot saved to ", scene.lastScreenshotPath);
-}
-
-/// Rooms of the acoustic walk: concrete, metal corridor, bathroom and hall.
-/// Every visual box also becomes a tagged collider for the acoustic probe.
-MeshInstance[] buildAudioHouse(out LitMesh[] meshes)
-{
-    acousticWorld = new CollisionWorld;
-
-    LitMesh makeMesh(Vector3f color, float roughness, float metallic)
-    {
-        auto box = createLitBoxVertices();
-        auto mesh = scene.litMeshFactory.create(scene.frameBuilder, box[0], box[1]);
-        auto material = fogDemoMaterial(color, roughness);
-        material.metallicRoughness.x = metallic;
-        mesh.setMaterial(material);
-        mesh.applyMaterial(scene.device);
-        meshes ~= mesh;
-        return mesh;
-    }
-
-    auto concrete = makeMesh(Vector3f(0.16f, 0.16f, 0.15f), 0.9f, 0.0f);
-    auto metal = makeMesh(Vector3f(0.12f, 0.14f, 0.16f), 0.35f, 0.8f);
-    auto tile = makeMesh(Vector3f(0.30f, 0.42f, 0.46f), 0.25f, 0.0f);
-    auto water = makeMesh(Vector3f(0.03f, 0.16f, 0.22f), 0.1f, 0.0f);
-    auto stone = makeMesh(Vector3f(0.19f, 0.18f, 0.16f), 0.8f, 0.0f);
-
-    auto pool = scene.device.createCommandPool();
-    auto buffers = pool.allocateBuffers(1);
-    foreach(mesh; meshes)
-        mesh.uploadToGPUImmediate(scene.device, pool, buffers[0]);
-    pool.freeBuffers(buffers);
-    destroy(pool);
-
-    MeshInstance[] instances;
-
-    void add(LitMesh mesh, Vector3f center, Vector3f half, AcousticSurface surface, bool shadow = true)
-    {
-        Collider collider;
-        collider.shape = CollisionShape.box(half * 2.0f);
-        collider.transform = translationMatrix(center);
-        const id = acousticWorld.add(collider);
-        surfaceTags.set(id, surface);
-
-        instances ~= MeshInstance(
-            mesh,
-            translationMatrix(center) * (half / 0.2f).scaleMatrix,
-            shadow,
-        );
-    }
-
-    // Concrete room, z -12 .. -4, with a doorway at z = -4
-    add(concrete, Vector3f(0, -0.1f, -8), Vector3f(5, 0.1f, 4), AcousticSurface.concrete, false);
-    add(concrete, Vector3f(0, 3.1f, -8), Vector3f(5, 0.1f, 4), AcousticSurface.concrete, false);
-    add(concrete, Vector3f(0, 1.5f, -12.1f), Vector3f(5, 1.5f, 0.1f), AcousticSurface.concrete);
-    add(concrete, Vector3f(-5.1f, 1.5f, -8), Vector3f(0.1f, 1.5f, 4), AcousticSurface.concrete);
-    add(concrete, Vector3f(5.1f, 1.5f, -8), Vector3f(0.1f, 1.5f, 4), AcousticSurface.concrete);
-    add(concrete, Vector3f(-3.25f, 1.5f, -4.1f), Vector3f(1.75f, 1.5f, 0.1f), AcousticSurface.concrete);
-    add(concrete, Vector3f(3.25f, 1.5f, -4.1f), Vector3f(1.75f, 1.5f, 0.1f), AcousticSurface.concrete);
-    add(concrete, Vector3f(0, 2.6f, -4.1f), Vector3f(1.5f, 0.4f, 0.1f), AcousticSurface.concrete);
-
-    // Metal corridor, z -4 .. 4
-    add(metal, Vector3f(0, -0.1f, 0), Vector3f(2, 0.1f, 4), AcousticSurface.metal, false);
-    add(metal, Vector3f(0, 2.7f, 0), Vector3f(2, 0.1f, 4), AcousticSurface.metal, false);
-    add(metal, Vector3f(-2.1f, 1.35f, 0), Vector3f(0.1f, 1.35f, 4), AcousticSurface.metal);
-    add(metal, Vector3f(2.1f, 1.35f, 0), Vector3f(0.1f, 1.35f, 4), AcousticSurface.metal);
-
-    // Tiled bathroom, z 4 .. 12, with a shallow water patch underfoot
-    add(tile, Vector3f(0, -0.1f, 8), Vector3f(5, 0.1f, 4), AcousticSurface.tile, false);
-    add(water, Vector3f(0, 0.02f, 8), Vector3f(2, 0.02f, 2), AcousticSurface.water, false);
-    add(tile, Vector3f(0, 2.9f, 8), Vector3f(5, 0.1f, 4), AcousticSurface.tile, false);
-    add(tile, Vector3f(-5.1f, 1.5f, 8), Vector3f(0.1f, 1.5f, 4), AcousticSurface.tile);
-    add(tile, Vector3f(5.1f, 1.5f, 8), Vector3f(0.1f, 1.5f, 4), AcousticSurface.tile);
-    add(tile, Vector3f(-3.25f, 1.5f, 3.9f), Vector3f(1.75f, 1.5f, 0.1f), AcousticSurface.tile);
-    add(tile, Vector3f(3.25f, 1.5f, 3.9f), Vector3f(1.75f, 1.5f, 0.1f), AcousticSurface.tile);
-    add(tile, Vector3f(0, 2.5f, 3.9f), Vector3f(1.5f, 0.4f, 0.1f), AcousticSurface.tile);
-    add(tile, Vector3f(-3.25f, 1.5f, 12.1f), Vector3f(1.75f, 1.5f, 0.1f), AcousticSurface.tile);
-    add(tile, Vector3f(3.25f, 1.5f, 12.1f), Vector3f(1.75f, 1.5f, 0.1f), AcousticSurface.tile);
-    add(tile, Vector3f(0, 2.5f, 12.1f), Vector3f(1.5f, 0.4f, 0.1f), AcousticSurface.tile);
-
-    // Stone hall, z 12 .. 20
-    add(stone, Vector3f(0, -0.1f, 16), Vector3f(8, 0.1f, 4), AcousticSurface.stone, false);
-    add(stone, Vector3f(0, 6.1f, 16), Vector3f(8, 0.1f, 4), AcousticSurface.stone, false);
-    add(stone, Vector3f(0, 3.0f, 20.1f), Vector3f(8, 3.0f, 0.1f), AcousticSurface.stone);
-    add(stone, Vector3f(-8.1f, 3.0f, 16), Vector3f(0.1f, 3.0f, 4), AcousticSurface.stone);
-    add(stone, Vector3f(8.1f, 3.0f, 16), Vector3f(0.1f, 3.0f, 4), AcousticSurface.stone);
-    add(stone, Vector3f(-4.75f, 3.0f, 11.9f), Vector3f(3.25f, 3.0f, 0.1f), AcousticSurface.stone);
-    add(stone, Vector3f(4.75f, 3.0f, 11.9f), Vector3f(3.25f, 3.0f, 0.1f), AcousticSurface.stone);
-    add(stone, Vector3f(0, 4.5f, 11.9f), Vector3f(1.5f, 1.5f, 0.1f), AcousticSurface.stone);
-
-    acousticWorld.build();
-    return instances;
-}
-
-SoundBuffer loadSample(string name)
-{
-    const path = buildPath(assetsDir, name);
-    try
-        return SoundBuffer.fromFile(path);
-    catch(Exception error)
-    {
-        writeln("cannot load ", path, ": ", error.msg, " - using a procedural step");
-        return SoundBuffer.proceduralStep();
-    }
-}
-
-SoundBuffer[] loadSteps(string[] names...)
-{
-    SoundBuffer[] result;
-    foreach(name; names)
-        result ~= loadSample(name);
-    return result;
-}
-
-void setupAudio(bool noReverb)
-{
-    audioContext = new AudioContext(audioDevice);
-    reverbBus = new ReverbBus(audioContext);
-    reverbOn = !noReverb;
-    reverbBus.enabled = reverbOn;
-    if(!reverbBus.available)
-        writeln("EFX is unavailable: playing dry sound without room reverb");
-
-    auto stepSource = new SoundSource;
-    footsteps = new FootstepPlayer(stepSource, acousticWorld, surfaceTags, reverbBus);
-    footsteps.sets[AcousticSurface.concrete] = loadSteps("footstep00.ogg", "footstep01.ogg", "footstep02.ogg");
-    footsteps.sets[AcousticSurface.stone] = loadSteps("footstep03.ogg", "footstep04.ogg");
-    footsteps.sets[AcousticSurface.metal] = loadSteps("footstep05.ogg", "footstep06.ogg");
-    footsteps.sets[AcousticSurface.wood] = loadSteps("footstep07.ogg");
-    footsteps.sets[AcousticSurface.soft] = loadSteps("footstep07.ogg");
-    footsteps.sets[AcousticSurface.tile] = loadSteps("footstep08.ogg");
-    footsteps.sets[AcousticSurface.water] = loadSteps("footstep09.ogg");
-    footsteps.reset(camera.position);
-
-    doorSource = new SoundSource;
-    doorBuffer = loadSample("doorOpen_1.ogg");
-
-    events = new DelayedEventQueue(acousticWorld, reverbBus);
-    explosionBuffer = SoundBuffer.proceduralExplosion();
 }
 
 /// Ground, a colonnade of pillars and a few crates, all sharing three meshes
@@ -863,27 +607,6 @@ extern(C) void onKey(GLFWwindow* window, int key, int, int action, int) nothrow 
 
         case GLFW_KEY_RIGHT_BRACKET:
             fogDensity += 0.005;
-            break;
-
-        case GLFW_KEY_S:
-            reverbOn = !reverbOn;
-            if(reverbBus !is null)
-                reverbBus.enabled = reverbOn;
-            announceReverb = true;
-            break;
-
-        case GLFW_KEY_P:
-            debugAcoustics = !debugAcoustics;
-            announceProbe = true;
-            break;
-
-        case GLFW_KEY_X:
-            announceExplosion = true;
-            break;
-
-        case GLFW_KEY_V:
-            propagationOn = !propagationOn;
-            announcePropagation = true;
             break;
 
         default:
