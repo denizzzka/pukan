@@ -29,6 +29,10 @@ extern(C) nothrow @nogc
     void alDistanceModel(int model);
     int alGetError();
 
+    void alGenFilters(int n, uint* filters);
+    void alDeleteFilters(int n, const(uint)* filters);
+    void alFilteri(uint filter, int param, int value);
+    void alFilterf(uint filter, int param, float value);
     void alGenEffects(int n, uint* effects);
     void alDeleteEffects(int n, const(uint)* effects);
     void alEffecti(uint effect, int param, int value);
@@ -55,7 +59,12 @@ enum : int
     alPlaying = 0x1012,
     alInverseDistanceClamped = 0xD002,
     alcMaxAuxiliarySends = 0x20003,
+    alDirectFilter = 0x20005,
     alAuxiliarySendFilter = 0x20006,
+    alFilterType = 0x8001,
+    alFilterLowpass = 0x0001,
+    alLowpassGain = 0x0001,
+    alLowpassGainHf = 0x0002,
     alEffectType = 0x8001,
     alEffectEaxReverb = 0x8000,
     alEffectSlotEffect = 0x0001,

@@ -5,7 +5,7 @@ import pukan.audio3d.binding;
 import pukan.audio3d.context: checkError;
 import std.algorithm: clamp;
 import std.exception: enforce;
-import std.math: sin;
+import std.math: exp, sin;
 
 /// Decoded mono PCM uploaded to OpenAL. Positional sources need mono buffers.
 final class SoundBuffer
@@ -69,6 +69,28 @@ final class SoundBuffer
             low = low * 0.86f + noise * 0.14f;
             const envelope = (1.0f - t / (cast(float) pcm.length / rate)) ^^ 3;
             pcm[i] = cast(short)(clamp(low * envelope * 1.6f, -1.0f, 1.0f) * 32767.0f);
+        }
+
+        return upload(pcm, rate);
+    }
+
+    /// A low-frequency blast with a long tail, used for the delayed-event demo.
+    static SoundBuffer proceduralExplosion(float seed = 0.0f)
+    {
+        enum rate = 22050;
+        short[] pcm;
+        pcm.length = cast(size_t)(rate * 1.5f);
+
+        float low;
+        float mid;
+        foreach(i; 0 .. pcm.length)
+        {
+            const t = cast(float) i / rate;
+            const noise = (sin((i + 1) * 12.9898f + seed * 78.233f) * 43758.5453f) % 1.0f;
+            low = low * 0.97f + noise * 0.03f;
+            mid = mid * 0.85f + noise * 0.15f;
+            const envelope = exp(-t * 3.0f);
+            pcm[i] = cast(short)(clamp((low * 2.6f + mid * 0.8f) * envelope, -1.0f, 1.0f) * 32767.0f);
         }
 
         return upload(pcm, rate);

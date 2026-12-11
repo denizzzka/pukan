@@ -61,8 +61,10 @@ CameraControls controls;
 AudioContext audioContext;
 ReverbBus reverbBus;
 FootstepPlayer footsteps;
+DelayedEventQueue events;
 SoundSource doorSource;
 SoundBuffer doorBuffer;
+SoundBuffer explosionBuffer;
 SurfaceTags surfaceTags;
 CollisionWorld acousticWorld;
 AcousticProbe acousticProbe;
@@ -71,6 +73,9 @@ bool debugAcoustics;
 bool reverbOn = true;
 bool announceReverb;
 bool announceProbe;
+bool announceExplosion;
+bool announcePropagation;
+bool propagationOn = true;
 string assetsDir = "../audio3d/assets";
 
 bool fogOn = true;
@@ -349,6 +354,7 @@ void main(string[] args)
     scope(exit)
     {
         if(doorSource !is null) destroy(doorSource);
+        if(events !is null) destroy(events);
         if(footsteps !is null) destroy(footsteps);
         if(reverbBus !is null) destroy(reverbBus);
         if(audioContext !is null) destroy(audioContext);
@@ -359,6 +365,7 @@ void main(string[] args)
     if(audioWalk)
     {
         writeln("audio: S toggles reverb, P prints the acoustic probe");
+        writeln("events: X explosion in the hall, V toggles propagation delay and filters");
         writeln("path: concrete room - metal corridor - bathroom - stone hall");
     }
 
@@ -426,6 +433,25 @@ void main(string[] args)
         {
             audioContext.updateListener(camera.position, camera.forward, camera.up);
             footsteps.update(camera.position, dt);
+
+            if(announcePropagation)
+            {
+                events.propagationEnabled = propagationOn;
+                announcePropagation = false;
+                writeln("propagation: ", propagationOn ? "on" : "off");
+            }
+            if(announceExplosion)
+            {
+                announceExplosion = false;
+                events.post(
+                    SoundEvent(Vector3f(0, 1.5f, 16.0f), explosionBuffer),
+                    camera.position,
+                );
+                writeln("event: d=", cast(int) events.lastDistance, " m, delay=",
+                    cast(int)(events.lastDelay * 1000.0), " ms, hf=",
+                    cast(float) events.lastGainHf, ", occluded=", events.lastOccluded);
+            }
+            events.update(camera.position);
 
             acousticElapsed += dt;
             if(acousticElapsed >= 0.1f)
@@ -663,6 +689,9 @@ void setupAudio(bool noReverb)
 
     doorSource = new SoundSource;
     doorBuffer = loadSample("doorOpen_1.ogg");
+
+    events = new DelayedEventQueue(acousticWorld, reverbBus);
+    explosionBuffer = SoundBuffer.proceduralExplosion();
 }
 
 /// Ground, a colonnade of pillars and a few crates, all sharing three meshes
@@ -837,6 +866,15 @@ extern(C) void onKey(GLFWwindow* window, int key, int, int action, int) nothrow 
         case GLFW_KEY_P:
             debugAcoustics = !debugAcoustics;
             announceProbe = true;
+            break;
+
+        case GLFW_KEY_X:
+            announceExplosion = true;
+            break;
+
+        case GLFW_KEY_V:
+            propagationOn = !propagationOn;
+            announcePropagation = true;
             break;
 
         default:

@@ -27,6 +27,7 @@ final class SoundSource
 
     @property void buffer(SoundBuffer value)
     {
+        alSourceStop(id);
         alSourcei(id, alBuffer, value.id);
         checkError("SoundSource.buffer");
     }
@@ -56,6 +57,13 @@ final class SoundSource
     {
         const float[3] v = [value.x, value.y, value.z];
         alSourcefv(id, alVelocity, v.ptr);
+    }
+
+    /// Routes the direct path through an EFX lowpass filter; 0 bypasses it.
+    void directFilter(uint value)
+    {
+        alSourcei(id, alDirectFilter, cast(int) value);
+        checkError("SoundSource.directFilter");
     }
 
     /// Sends this source to an EFX auxiliary slot, so it picks up the room reverb.
