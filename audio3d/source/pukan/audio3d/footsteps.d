@@ -19,6 +19,8 @@ final class FootstepPlayer
 
     float stepDistance = 0.7f;
     float gain = 0.8f;
+    /// Logs every step with its surface and applied gain.
+    bool debugLog;
 
     private SoundSource source;
     private CollisionWorld world;
@@ -75,7 +77,15 @@ final class FootstepPlayer
 
         source.buffer = available[stepIndex++ % available.length];
         source.pitch = 0.94f + uniform(0.0f, 0.12f);
-        source.gain = gain * (surface == AcousticSurface.water ? 0.75f : 1.0f);
+        const stepGain = gain * (surface == AcousticSurface.water ? 0.75f : 1.0f);
+        source.gain = stepGain;
+        if(debugLog)
+        {
+            import core.time: MonoTime;
+            import std.stdio: writefln;
+            writefln("sound step t=%d surface=%s gain=%.3f",
+                (MonoTime.currTime - MonoTime.zero).total!"msecs", surface, stepGain);
+        }
         source.position = position;
         if(bus.available)
             source.sendTo(bus.slotId);

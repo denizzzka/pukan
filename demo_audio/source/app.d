@@ -383,6 +383,12 @@ void main(string[] args)
                 {
                     doorSource.buffer = doorBuffer;
                     doorSource.play();
+                    if(debugAcoustics)
+                    {
+                        import core.time: MonoTime;
+                        writeln("sound door t=",
+                            (MonoTime.currTime - MonoTime.zero).total!"msecs");
+                    }
                 }
                 if(debugAcoustics)
                 {
@@ -605,6 +611,7 @@ void setupAudio(bool noReverb)
 
     auto stepSource = new SoundSource;
     footsteps = new FootstepPlayer(stepSource, acousticWorld, surfaceTags, reverbBus);
+    footsteps.debugLog = debugAcoustics;
     footsteps.sets[AcousticSurface.concrete] = loadSteps("footstep00.ogg", "footstep01.ogg", "footstep02.ogg");
     footsteps.sets[AcousticSurface.stone] = loadSteps("footstep03.ogg", "footstep04.ogg");
     footsteps.sets[AcousticSurface.metal] = loadSteps("footstep05.ogg", "footstep06.ogg");
@@ -618,6 +625,7 @@ void setupAudio(bool noReverb)
     doorBuffer = loadSample("doorOpen_1.ogg");
 
     events = new DelayedEventQueue(acousticWorld, reverbBus);
+    events.debugLog = debugAcoustics;
     explosionBuffer = SoundBuffer.proceduralExplosion();
 }
 

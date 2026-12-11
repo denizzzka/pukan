@@ -42,6 +42,8 @@ final class DelayedEventQueue
     float speedOfSound = 343.0f;
     /// Direct-path gain when a collider blocks the line to the event.
     float occlusionGain = 0.35f;
+    /// Logs every started event with its applied gain.
+    bool debugLog;
 
     private struct Pending
     {
@@ -139,10 +141,20 @@ final class DelayedEventQueue
         lastGainHf = gainHfFor(distance);
         lastOccluded = occluded;
 
+        const appliedGain = clamp(sound.gain * (occluded ? occlusionGain : 1.0f)
+            / (1.0f + distance * 0.005f), 0.0f, 2.0f);
+        if(debugLog)
+        {
+            import core.time: MonoTime;
+            import std.stdio: writefln;
+            writefln("sound event t=%d d=%.3f gain=%.3f hf=%.3f occluded=%s filter=%d",
+                (MonoTime.currTime - MonoTime.zero).total!"msecs", distance, appliedGain,
+                lastGainHf, occluded, filter);
+        }
+
         source.buffer = sound.buffer;
         source.position = sound.position;
-        source.gain = clamp(sound.gain * (occluded ? occlusionGain : 1.0f)
-            / (1.0f + distance * 0.005f), 0.0f, 2.0f);
+        source.gain = appliedGain;
 
         if(filter != 0)
         {
