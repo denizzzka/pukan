@@ -9,6 +9,7 @@ import pukan.audio3d.reverb: ReverbBus;
 import pukan.audio3d.source: SoundSource;
 import pukan.physics: CollisionWorld;
 import std.algorithm: clamp;
+import std.random: uniform;
 
 /// Seconds for sound to travel `distance` world units.
 float delayFor(float distance, float speedOfSound = 343.0f)
@@ -71,7 +72,7 @@ final class DelayedEventQueue
         this.world = world;
         this.bus = bus;
 
-        enum sourceCount = 4;
+        enum sourceCount = 12;
         foreach(_; 0 .. sourceCount)
             sources ~= new SoundSource;
 
@@ -141,6 +142,7 @@ final class DelayedEventQueue
         pending.length = remaining;
     }
 
+    /// Returns null when every voice is busy, so a playing sound is never cut.
     private SoundSource acquire(out size_t index)
     {
         foreach(offset; 0 .. sources.length)
@@ -153,9 +155,7 @@ final class DelayedEventQueue
                 return sources[candidate];
             }
         }
-        index = nextSource;
-        nextSource = (nextSource + 1) % sources.length;
-        return sources[index];
+        return null;
     }
 
     private void play(SoundEvent sound, in Vector3f listener)
@@ -169,6 +169,19 @@ final class DelayedEventQueue
             / (1.0f + distance * 0.005f), 0.0f, 2.0f);
         size_t index;
         auto source = acquire(index);
+        if(source is null)
+        {
+            if(debugLog)
+            {
+                import std.stdio: writeln;
+                writeln("sound event dropped: all voices busy");
+            }
+            return;
+        }
+
+        source.pitch = 0.96f + uniform(0.0f, 0.08f);
+        source.position = sound.position + Vector3f(
+            uniform(-0.12f, 0.12f), uniform(-0.05f, 0.05f), uniform(-0.12f, 0.12f));
 
         if(debugLog)
         {
