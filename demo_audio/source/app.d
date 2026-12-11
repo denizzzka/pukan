@@ -14,7 +14,7 @@ import glfw3.api;
 import std.exception: enforce;
 import std.getopt: defaultGetoptPrinter, getopt;
 import std.meta: AliasSeq;
-import std.path: buildPath;
+import std.path: buildPath, dirName;
 import std.string: toStringz;
 import std.stdio;
 
@@ -82,14 +82,22 @@ float pitchJitter = 0.15f;
 float positionJitter = 0.25f;
 int explosionVariants = 4;
 float explosionGain = 2.5f;
-string assetsDir = "../audio3d/assets";
+string assetsDir;
 string audioDevice;
 
 MeshInstance[] instances;
 LitMesh[] meshes;
 
+string defaultAssetsDir()
+{
+    import std.file: thisExePath;
+    return buildPath(dirName(thisExePath), "..", "audio3d", "assets");
+}
+
 void main(string[] args)
 {
+    assetsDir = defaultAssetsDir();
+
     version(linux)
     version(DigitalMars)
     {
@@ -584,12 +592,19 @@ Material houseMaterial(Vector3f color, float roughness)
 
 SoundBuffer loadSample(string name)
 {
+    import std.file: exists;
+
     const path = buildPath(assetsDir, name);
+    if(!exists(path))
+    {
+        writeln("missing sample ", path, " - using a procedural step");
+        return SoundBuffer.proceduralStep();
+    }
     try
         return SoundBuffer.fromFile(path);
     catch(Exception error)
     {
-        writeln("cannot load ", path, ": ", error.msg, " - using a procedural step");
+        writeln("cannot decode ", path, ": ", error.msg, " - using a procedural step");
         return SoundBuffer.proceduralStep();
     }
 }
