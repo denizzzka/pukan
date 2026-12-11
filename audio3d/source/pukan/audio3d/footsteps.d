@@ -22,7 +22,8 @@ final class FootstepPlayer
     /// Logs every step with its surface and applied gain.
     bool debugLog;
 
-    private SoundSource source;
+    private SoundSource[] sources;
+    private size_t nextSource;
     private CollisionWorld world;
     private SurfaceTags tags;
     private ReverbBus bus;
@@ -31,17 +32,13 @@ final class FootstepPlayer
     private float travelled;
     private size_t stepIndex;
 
-    this(
-        SoundSource source,
-        CollisionWorld world,
-        SurfaceTags tags,
-        ReverbBus bus,
-    )
+    this(CollisionWorld world, SurfaceTags tags, ReverbBus bus)
     {
-        this.source = source;
         this.world = world;
         this.tags = tags;
         this.bus = bus;
+        foreach(_; 0 .. 3)
+            sources ~= new SoundSource;
     }
 
     /// Used on a teleport so the jump does not count as a step.
@@ -75,6 +72,8 @@ final class FootstepPlayer
         if(available.length == 0)
             return;
 
+        auto source = sources[nextSource];
+        nextSource = (nextSource + 1) % sources.length;
         source.buffer = available[stepIndex++ % available.length];
         source.pitch = 0.94f + uniform(0.0f, 0.12f);
         const stepGain = gain * (surface == AcousticSurface.water ? 0.75f : 1.0f);

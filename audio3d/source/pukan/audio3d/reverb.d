@@ -143,7 +143,7 @@ final class ReverbBus
         target.airAbsorptionGainHF = clamp(target.airAbsorptionGainHF, 0.892f, 1.0f);
         target.roomRolloffFactor = clamp(target.roomRolloffFactor, 0.0f, 10.0f);
 
-        const alpha = clamp(dt * 6.0f, 0.0f, 1.0f);
+        const alpha = clamp(dt * 1.5f, 0.0f, 1.0f);
         bool changed;
         changed |= blend(current.density, target.density, alpha);
         changed |= blend(current.diffusion, target.diffusion, alpha);

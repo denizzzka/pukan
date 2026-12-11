@@ -609,8 +609,7 @@ void setupAudio(bool noReverb)
     if(!reverbBus.available)
         writeln("EFX is unavailable: playing dry sound without room reverb");
 
-    auto stepSource = new SoundSource;
-    footsteps = new FootstepPlayer(stepSource, acousticWorld, surfaceTags, reverbBus);
+    footsteps = new FootstepPlayer(acousticWorld, surfaceTags, reverbBus);
     footsteps.debugLog = debugAcoustics;
     footsteps.sets[AcousticSurface.concrete] = loadSteps("footstep00.ogg", "footstep01.ogg", "footstep02.ogg");
     footsteps.sets[AcousticSurface.stone] = loadSteps("footstep03.ogg", "footstep04.ogg");

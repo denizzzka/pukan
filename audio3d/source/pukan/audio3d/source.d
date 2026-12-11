@@ -85,4 +85,10 @@ final class SoundSource
         alSourceStop(id);
     }
 
+    bool playing() const
+    {
+        int value;
+        alGetSourcei(id, alSourceState, &value);
+        return value == alPlaying;
+    }
 }

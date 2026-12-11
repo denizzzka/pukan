@@ -22,6 +22,7 @@ extern(C) nothrow @nogc
     void alSourcei(uint source, int param, int value);
     void alSource3i(uint source, int param, int a, int b, int c);
     void alSourcefv(uint source, int param, const(float)* values);
+    void alGetSourcei(uint source, int param, int* value);
     void alSourcePlay(uint source);
     void alSourceStop(uint source);
     void alListenerf(int param, float value);
@@ -60,6 +61,8 @@ enum : int
     alBuffer = 0x1009,
     alGain = 0x100A,
     alOrientation = 0x100F,
+    alSourceState = 0x1010,
+    alPlaying = 0x1012,
     alInverseDistanceClamped = 0xD002,
     alcMaxAuxiliarySends = 0x20003,
     alDirectFilter = 0x20005,

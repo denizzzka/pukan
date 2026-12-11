@@ -53,10 +53,11 @@ final class DelayedEventQueue
     }
 
     private Pending[] pending;
-    private SoundSource source;
+    private SoundSource[] sources;
+    private uint[] filters;
+    private size_t nextSource;
     private CollisionWorld world;
     private ReverbBus bus;
-    private uint filter;
     private bool propagation = true;
 
     /// Values of the last event posted, for a debug overlay.
@@ -69,22 +70,28 @@ final class DelayedEventQueue
     {
         this.world = world;
         this.bus = bus;
-        source = new SoundSource;
+
+        enum sourceCount = 4;
+        foreach(_; 0 .. sourceCount)
+            sources ~= new SoundSource;
 
         if(bus.available)
         {
-            uint generated;
-            alGenFilters(1, &generated);
-            filter = generated;
-            alFilteri(filter, alFilterType, alFilterLowpass);
+            filters.length = sourceCount;
+            foreach(ref generated; filters)
+            {
+                alGenFilters(1, &generated);
+                alFilteri(generated, alFilterType, alFilterLowpass);
+            }
             checkError("DelayedEventQueue.this");
         }
     }
 
     ~this()
     {
-        if(filter != 0)
-            alDeleteFilters(1, &filter);
+        foreach(filter; filters)
+            if(filter != 0)
+                alDeleteFilters(1, &filter);
     }
 
     @property void propagationEnabled(bool value)
@@ -134,6 +141,23 @@ final class DelayedEventQueue
         pending.length = remaining;
     }
 
+    private SoundSource acquire(out size_t index)
+    {
+        foreach(offset; 0 .. sources.length)
+        {
+            const candidate = (nextSource + offset) % sources.length;
+            if(!sources[candidate].playing())
+            {
+                nextSource = (candidate + 1) % sources.length;
+                index = candidate;
+                return sources[candidate];
+            }
+        }
+        index = nextSource;
+        nextSource = (nextSource + 1) % sources.length;
+        return sources[index];
+    }
+
     private void play(SoundEvent sound, in Vector3f listener)
     {
         const distance = (sound.position - listener).length;
@@ -143,19 +167,23 @@ final class DelayedEventQueue
 
         const appliedGain = clamp(sound.gain * (occluded ? occlusionGain : 1.0f)
             / (1.0f + distance * 0.005f), 0.0f, 2.0f);
+        size_t index;
+        auto source = acquire(index);
+
         if(debugLog)
         {
             import core.time: MonoTime;
             import std.stdio: writefln;
-            writefln("sound event t=%d d=%.3f gain=%.3f hf=%.3f occluded=%s filter=%d",
+            writefln("sound event t=%d d=%.3f gain=%.3f hf=%.3f occluded=%s slot=%d",
                 (MonoTime.currTime - MonoTime.zero).total!"msecs", distance, appliedGain,
-                lastGainHf, occluded, filter);
+                lastGainHf, occluded, index);
         }
 
         source.buffer = sound.buffer;
         source.position = sound.position;
         source.gain = appliedGain;
 
+        const filter = filters.length ? filters[index] : 0;
         if(filter != 0)
         {
             alFilterf(filter, alLowpassGain, 1.0f);
