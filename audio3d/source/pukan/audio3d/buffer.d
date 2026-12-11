@@ -105,14 +105,17 @@ final class SoundBuffer
 
     private static SoundBuffer upload(const(short)[] pcm, int rate)
     {
-        bool audible;
-        foreach(sample; pcm)
-            if(sample != 0)
-            {
-                audible = true;
-                break;
-            }
-        enforce!AudioException(audible, "audio buffer contains only silence");
+        debug
+        {
+            bool audible;
+            foreach(sample; pcm)
+                if(sample != 0)
+                {
+                    audible = true;
+                    break;
+                }
+            enforce!AudioException(audible, "audio buffer contains only silence");
+        }
 
         uint id;
         alGenBuffers(1, &id);
