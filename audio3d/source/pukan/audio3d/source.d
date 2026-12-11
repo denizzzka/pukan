@@ -66,10 +66,11 @@ final class SoundSource
         checkError("SoundSource.directFilter");
     }
 
-    /// Sends this source to an EFX auxiliary slot, so it picks up the room reverb.
-    void sendTo(uint slot)
+    /// Sends this source to both reverb slots for a smooth room crossfade.
+    void sendTo(uint[2] slots)
     {
-        alSource3i(id, alAuxiliarySendFilter, cast(int) slot, 0, 0);
+        alSource3i(id, alAuxiliarySendFilter, cast(int) slots[0], 0, 0);
+        alSource3i(id, alAuxiliarySendFilter, cast(int) slots[1], 1, 0);
         checkError("SoundSource.sendTo");
     }
 

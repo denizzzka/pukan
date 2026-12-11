@@ -93,7 +93,7 @@ final class FootstepPlayer
         }
         source.position = position;
         if(bus.available)
-            source.sendTo(bus.slotId);
+            source.sendTo(bus.slotIds);
         source.play();
     }
 }

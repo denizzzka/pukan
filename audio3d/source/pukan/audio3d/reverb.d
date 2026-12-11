@@ -59,16 +59,21 @@ private struct Presets
     enum count = Preset.max + 1;
 }
 
-/// One EAX reverb effect routed through one auxiliary slot. Parameters are
-/// smoothed so crossing a doorway does not click, and the effect is detached
-/// from its slot while being updated.
+/// Two EAX reverb effects crossfaded between slots, so a room change never
+/// detaches the effect a playing source is hearing.
 final class ReverbBus
 {
     private AudioContext context;
-    private uint effect;
-    private uint slot;
+    private uint[2] effects;
+    private uint[2] slots;
+    private size_t active;
     private ReverbParams current;
+    private float fade;
+    private bool fading;
     private bool on = true;
+
+    /// Seconds to crossfade between two room presets.
+    float fadeSeconds = 0.5f;
 
     this(AudioContext context)
     {
@@ -76,32 +81,40 @@ final class ReverbBus
         if(!context.efx)
             return;
 
-        alGenEffects(1, &effect);
-        alEffecti(effect, alEffectType, alEffectEaxReverb);
-        alGenAuxiliaryEffectSlots(1, &slot);
-        alAuxiliaryEffectSloti(slot, alEffectSlotSendAuto, 1);
-        checkError("ReverbBus.this");
+        foreach(i; 0 .. 2)
+        {
+            alGenEffects(1, &effects[i]);
+            alEffecti(effects[i], alEffectType, alEffectEaxReverb);
+            alGenAuxiliaryEffectSlots(1, &slots[i]);
+        }
 
         current = presets[Preset.room];
-        applyParams(current);
+        applyParams(effects[0], current);
+        alAuxiliaryEffectSloti(slots[0], alEffectSlotEffect, cast(int) effects[0]);
+        updateGains();
+        checkError("ReverbBus.this");
     }
 
     ~this()
     {
-        if(slot != 0)
-            alDeleteAuxiliaryEffectSlots(1, &slot);
-        if(effect != 0)
-            alDeleteEffects(1, &effect);
+        foreach(i; 0 .. 2)
+        {
+            if(slots[i] != 0)
+                alDeleteAuxiliaryEffectSlots(1, &slots[i]);
+            if(effects[i] != 0)
+                alDeleteEffects(1, &effects[i]);
+        }
     }
 
     bool available() const nothrow @nogc
     {
-        return slot != 0;
+        return slots[0] != 0;
     }
 
-    uint slotId() const nothrow @nogc
+    /// Both slots; sources send to each with send indices 0 and 1.
+    uint[2] slotIds() const nothrow @nogc
     {
-        return slot;
+        return slots;
     }
 
     @property bool enabled() const nothrow @nogc
@@ -112,11 +125,10 @@ final class ReverbBus
     @property void enabled(bool value) nothrow @nogc
     {
         on = value;
-        if(available)
-            alAuxiliaryEffectSlotf(slot, alEffectSlotGain, on ? 1.0f : 0.0f);
+        updateGains();
     }
 
-    /// Blends towards the room's preset. `dt` is a frame time in seconds.
+    /// Blends towards the room's preset and starts a crossfade when needed.
     void apply(in AcousticRoom room, float dt)
     {
         if(!available)
@@ -162,15 +174,42 @@ final class ReverbBus
         changed |= current.decayHfLimit != target.decayHfLimit;
         current.decayHfLimit = target.decayHfLimit;
 
-        if(changed)
-            applyParams(current);
+        if(changed && !fading)
+        {
+            const next = 1 - active;
+            alAuxiliaryEffectSloti(slots[next], alEffectSlotEffect, 0);
+            applyParams(effects[next], current);
+            alAuxiliaryEffectSloti(slots[next], alEffectSlotEffect, cast(int) effects[next]);
+            fading = true;
+            fade = 0.0f;
+            checkError("ReverbBus.apply");
+        }
+
+        if(fading)
+        {
+            fade = clamp(fade + dt / fadeSeconds, 0.0f, 1.0f);
+            updateGains();
+            if(fade >= 1.0f)
+            {
+                active = 1 - active;
+                fading = false;
+                updateGains();
+            }
+        }
     }
 
-    private void applyParams(in ReverbParams p)
+    private void updateGains() nothrow @nogc
     {
-        // OpenAL Soft only picks up parameter changes after reattaching.
-        alAuxiliaryEffectSloti(slot, alEffectSlotEffect, 0);
+        if(!available)
+            return;
+        const first = on ? (fading ? 1.0f - fade : cast(float)(active == 0)) : 0.0f;
+        const second = on ? (fading ? fade : cast(float)(active == 1)) : 0.0f;
+        alAuxiliaryEffectSlotf(slots[0], alEffectSlotGain, first);
+        alAuxiliaryEffectSlotf(slots[1], alEffectSlotGain, second);
+    }
 
+    private static void applyParams(uint effect, in ReverbParams p)
+    {
         alEffectf(effect, alEaxReverbDensity, p.density);
         alEffectf(effect, alEaxReverbDiffusion, p.diffusion);
         alEffectf(effect, alEaxReverbGain, p.gain);
@@ -186,9 +225,6 @@ final class ReverbBus
         alEffectf(effect, alEaxReverbAirAbsorptionGainHf, p.airAbsorptionGainHF);
         alEffectf(effect, alEaxReverbRoomRolloffFactor, p.roomRolloffFactor);
         alEffecti(effect, alEaxReverbDecayHfLimit, p.decayHfLimit);
-
-        alAuxiliaryEffectSloti(slot, alEffectSlotEffect, cast(int) effect);
-        checkError("ReverbBus.applyParams");
     }
 }
 

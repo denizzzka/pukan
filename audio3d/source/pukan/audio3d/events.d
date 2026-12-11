@@ -235,7 +235,7 @@ final class DelayedEventQueue
             source.directFilter(0);
 
         if(bus.available)
-            source.sendTo(bus.slotId);
+            source.sendTo(bus.slotIds);
         source.play();
     }
 
