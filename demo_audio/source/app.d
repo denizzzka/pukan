@@ -91,7 +91,7 @@ LitMesh[] meshes;
 string defaultAssetsDir()
 {
     import std.file: thisExePath;
-    return buildPath(dirName(thisExePath), "..", "audio3d", "assets");
+    return buildPath(dirName(thisExePath), "assets");
 }
 
 void main(string[] args)
