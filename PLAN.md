@@ -23,8 +23,7 @@ shows it gone.
 
 ## Audio
 
-- [ ] `demo_audio`: rapid footsteps and explosions still sound distorted while they overlap, and recover once everything fades out. WAV capture shows no clipping and no large sample jumps, so look at phase cancellation between identical procedural buffers next.
-- [ ] Look at how Unreal Engine (`~/Dev/unreal-engine_mirror`) does sound priorities and voice stealing: prioritize gunshots/explosions over ambient sounds, duck or drop low-priority voices when the voice budget is full, and apply the parts that fit `pukan.audio3d`.
+- [ ] `pukan.audio3d`: replace the current `active` voice-count gain division with real sound priorities and voice stealing, using the Unreal model. Explosions and gunshots must never be dropped or ducked; ambient sounds may be ducked or dropped when the voice budget is full. Do not replace the acoustic model with a literal copy of the Habr article: geometry probing, material tags and hysteresis stay as they are.
 
 ## Open GitHub issues
 
