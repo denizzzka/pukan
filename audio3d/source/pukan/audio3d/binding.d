@@ -4,6 +4,7 @@ module pukan.audio3d.binding;
 extern(C) nothrow @nogc
 {
     void* alcOpenDevice(const(char)* name);
+    const(char)* alcGetString(void* device, int param);
     char alcCloseDevice(void* device);
     void* alcCreateContext(void* device, const(int)* attrs);
     char alcMakeContextCurrent(void* context);
@@ -46,6 +47,10 @@ extern(C) nothrow @nogc
 enum : int
 {
     alNoError = 0,
+    alcDefaultDeviceSpecifier = 0x1004,
+    alcDeviceSpecifier = 0x1005,
+    alcDefaultAllDevicesSpecifier = 0x1012,
+    alcAllDevicesSpecifier = 0x1013,
     alFormatMono16 = 0x1101,
     alFormatStereo16 = 0x1103,
     alPitch = 0x1003,
@@ -55,8 +60,6 @@ enum : int
     alBuffer = 0x1009,
     alGain = 0x100A,
     alOrientation = 0x100F,
-    alSourceState = 0x1010,
-    alPlaying = 0x1012,
     alInverseDistanceClamped = 0xD002,
     alcMaxAuxiliarySends = 0x20003,
     alDirectFilter = 0x20005,

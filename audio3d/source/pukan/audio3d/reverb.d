@@ -36,7 +36,7 @@ struct ReverbParams
     float lateReverbGain = 1.2589f;
     float lateReverbDelay = 0.011f;
     float airAbsorptionGainHF = 0.9943f;
-    float roomRolloffFactor;
+    float roomRolloffFactor = 0.0f;
     int decayHfLimit = 1;
 }
 

@@ -77,6 +77,7 @@ bool announceExplosion;
 bool announcePropagation;
 bool propagationOn = true;
 string assetsDir = "../audio3d/assets";
+string audioDevice;
 
 bool fogOn = true;
 bool heightFogOn = true;
@@ -122,6 +123,7 @@ void main(string[] args)
         "no-reverb", "start with reverb disabled (s_eax 0)", &noReverb,
         "debug-acoustics", "print the acoustic probe result on room changes", &debugAcoustics,
         "assets", "directory with the sound samples", &assetsDir,
+        "audio-device", "OpenAL device name; omit for the default sink", &audioDevice,
     );
 
     if(getoptResult.helpWanted)
@@ -350,7 +352,14 @@ void main(string[] args)
     scope(exit) foreach(mesh; meshes) destroy(mesh);
 
     if(audioWalk)
+    {
         setupAudio(noReverb);
+        if(debugAcoustics)
+        {
+            writeln("OpenAL device: ", audioContext.deviceName);
+            writeln("OpenAL devices: ", AudioContext.availableDevices());
+        }
+    }
     scope(exit)
     {
         if(doorSource !is null) destroy(doorSource);
@@ -371,7 +380,7 @@ void main(string[] args)
 
     auto clock = MonoTime.currTime;
     auto previous = clock;
-    float acousticElapsed;
+    float acousticElapsed = 0.0f;
     Preset lastPreset;
     bool lastPresetKnown;
     uint frameCount;
@@ -669,7 +678,7 @@ SoundBuffer[] loadSteps(string[] names...)
 
 void setupAudio(bool noReverb)
 {
-    audioContext = new AudioContext;
+    audioContext = new AudioContext(audioDevice);
     reverbBus = new ReverbBus(audioContext);
     reverbOn = !noReverb;
     reverbBus.enabled = reverbOn;

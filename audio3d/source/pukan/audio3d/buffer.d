@@ -42,7 +42,7 @@ final class SoundBuffer
 
             foreach(frame; 0 .. frames)
             {
-                float sample;
+                float sample = 0.0f;
                 foreach(channel; 0 .. channels)
                     sample += scratch[frame * channels + channel];
                 sample /= channels;
@@ -61,7 +61,7 @@ final class SoundBuffer
         short[] pcm;
         pcm.length = cast(size_t)(rate * 0.14f);
 
-        float low;
+        float low = 0.0f;
         foreach(i; 0 .. pcm.length)
         {
             const t = cast(float) i / rate;
@@ -81,8 +81,8 @@ final class SoundBuffer
         short[] pcm;
         pcm.length = cast(size_t)(rate * 1.5f);
 
-        float low;
-        float mid;
+        float low = 0.0f;
+        float mid = 0.0f;
         foreach(i; 0 .. pcm.length)
         {
             const t = cast(float) i / rate;
@@ -98,6 +98,15 @@ final class SoundBuffer
 
     private static SoundBuffer upload(const(short)[] pcm, int rate)
     {
+        bool audible;
+        foreach(sample; pcm)
+            if(sample != 0)
+            {
+                audible = true;
+                break;
+            }
+        enforce(audible, "audio buffer contains only silence");
+
         uint id;
         alGenBuffers(1, &id);
         checkError("SoundBuffer.upload");

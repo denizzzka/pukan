@@ -3,6 +3,7 @@ module pukan.audio3d.context;
 import dlib.math: Vector3f;
 import pukan.audio3d.binding;
 import std.exception: enforce;
+import std.string: fromStringz, toStringz;
 
 /// OpenAL device and listener. Audio calls need a live context; the destructor
 /// releases it when the owner goes away.
@@ -14,11 +15,31 @@ final class AudioContext
     /// EFX is optional: without it sources still play, but without reverb.
     immutable bool efx;
     immutable int maxAuxiliarySends;
+    string deviceName;
 
-    this()
+    /// Names OpenAL reports, for choosing a non-default sink.
+    static string[] availableDevices()
     {
-        device = alcOpenDevice(null);
+        const list = alcGetString(null, alcAllDevicesSpecifier);
+        if(list is null)
+            return null;
+
+        string[] result;
+        const(char)* cursor = list;
+        while(*cursor != '\0')
+        {
+            const name = cursor.fromStringz.idup;
+            result ~= name;
+            cursor += name.length + 1;
+        }
+        return result;
+    }
+
+    this(string name = null)
+    {
+        device = alcOpenDevice(name is null || name.length == 0 ? null : name.toStringz);
         enforce(device !is null, "cannot open an OpenAL device");
+        deviceName = alcGetString(device, alcDefaultDeviceSpecifier).fromStringz.idup;
 
         context = alcCreateContext(device, null);
         enforce(context !is null, "cannot create an OpenAL context");
