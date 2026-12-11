@@ -14,3 +14,6 @@ pukan3d-test-*
 *.o
 *.obj
 *.lst
+
+dub.selections.json
+libpukan_*.a
