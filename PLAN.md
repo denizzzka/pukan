@@ -21,6 +21,11 @@ shows it gone.
       of the cell bounds to the exact value at load, or align the wall piece
       planes in the stage, and judge it with the same turn capture.
 
+## Audio
+
+- [ ] `demo_audio`: rapid footsteps and explosions still sound distorted while they overlap, and recover once everything fades out. WAV capture shows no clipping and no large sample jumps, so look at phase cancellation between identical procedural buffers next.
+- [ ] Look at how Unreal Engine (`~/Dev/unreal-engine_mirror`) does sound priorities and voice stealing: prioritize gunshots/explosions over ambient sounds, duck or drop low-priority voices when the voice budget is full, and apply the parts that fit `pukan.audio3d`.
+
 ## Open GitHub issues
 
 - [ ] Resolve the tracker backlog. Discuss each item before starting work.

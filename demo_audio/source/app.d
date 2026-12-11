@@ -63,7 +63,7 @@ FootstepPlayer footsteps;
 DelayedEventQueue events;
 SoundSource doorSource;
 SoundBuffer doorBuffer;
-SoundBuffer explosionBuffer;
+SoundBuffer[] explosionBuffers;
 SurfaceTags surfaceTags;
 CollisionWorld acousticWorld;
 AcousticProbe acousticProbe;
@@ -78,8 +78,9 @@ bool propagationOn = true;
 bool reverbOn = true;
 int eventVoices = 12;
 float pitchBase = 0.96f;
-float pitchJitter = 0.08f;
-float positionJitter = 0.12f;
+float pitchJitter = 0.15f;
+float positionJitter = 0.25f;
+int explosionVariants = 4;
 float explosionGain = 2.5f;
 string assetsDir = "../audio3d/assets";
 string audioDevice;
@@ -117,6 +118,7 @@ void main(string[] args)
         "pitch-jitter", "random pitch spread (default: 0.08)", &pitchJitter,
         "position-jitter", "random position spread in metres (default: 0.12)", &positionJitter,
         "explosion-gain", "event gain of the explosion (default: 2.5)", &explosionGain,
+        "explosion-variants", "different explosion buffers to avoid phase cancellation (default: 4)", &explosionVariants,
     );
 
     if(getoptResult.helpWanted)
@@ -369,8 +371,10 @@ void main(string[] args)
         if(announceExplosion)
         {
             announceExplosion = false;
+            import std.random: uniform;
+            auto variant = explosionBuffers[uniform(0, explosionBuffers.length)];
             events.post(
-                SoundEvent(Vector3f(0, 1.5f, 16.0f), explosionBuffer, explosionGain),
+                SoundEvent(Vector3f(0, 1.5f, 16.0f), variant, explosionGain),
                 camera.position,
             );
             writeln("event: d=", cast(int) events.lastDistance, " m, delay=",
@@ -642,7 +646,10 @@ void setupAudio(bool noReverb)
     events.pitchJitter = pitchJitter;
     events.positionJitter = positionJitter;
     events.maxGain = 8.0f;
-    explosionBuffer = SoundBuffer.proceduralExplosion();
+    if(explosionVariants < 1)
+        explosionVariants = 1;
+    foreach(i; 0 .. explosionVariants)
+        explosionBuffers ~= SoundBuffer.proceduralExplosion(cast(float) i);
 }
 
 /// One instance of a shared mesh
