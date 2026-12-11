@@ -596,17 +596,12 @@ SoundBuffer loadSample(string name)
 
     const path = buildPath(assetsDir, name);
     if(!exists(path))
-    {
-        writeln("missing sample ", path, " - using a procedural step");
-        return SoundBuffer.proceduralStep();
-    }
+        throw new AudioDecodeException("missing sample " ~ path);
     try
         return SoundBuffer.fromFile(path);
     catch(Exception error)
-    {
-        writeln("cannot decode ", path, ": ", error.msg, " - using a procedural step");
-        return SoundBuffer.proceduralStep();
-    }
+        throw new AudioDecodeException("cannot decode " ~ path ~ ": " ~ error.msg,
+            __FILE__, __LINE__, error);
 }
 
 SoundBuffer[] loadSteps(string[] names...)

@@ -61,26 +61,6 @@ final class SoundBuffer
         return upload(pcm, rate);
     }
 
-    /// A short filtered-noise step, used when sample files are unavailable.
-    static SoundBuffer proceduralStep(float seed = 0.0f)
-    {
-        enum rate = 22050;
-        short[] pcm;
-        pcm.length = cast(size_t)(rate * 0.14f);
-
-        float low = 0.0f;
-        foreach(i; 0 .. pcm.length)
-        {
-            const t = cast(float) i / rate;
-            const noise = (sin((i + 1) * 12.9898f + seed * 78.233f) * 43758.5453f) % 1.0f;
-            low = low * 0.86f + noise * 0.14f;
-            const envelope = (1.0f - t / (cast(float) pcm.length / rate)) ^^ 3;
-            pcm[i] = cast(short)(clamp(low * envelope * 1.6f, -1.0f, 1.0f) * 32767.0f);
-        }
-
-        return upload(pcm, rate);
-    }
-
     /// A low-frequency blast with a long tail, used for the delayed-event demo.
     static SoundBuffer proceduralExplosion(float seed = 0.0f)
     {
