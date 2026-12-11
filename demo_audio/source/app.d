@@ -80,6 +80,7 @@ int eventVoices = 12;
 float pitchBase = 0.96f;
 float pitchJitter = 0.08f;
 float positionJitter = 0.12f;
+float explosionGain = 2.5f;
 string assetsDir = "../audio3d/assets";
 string audioDevice;
 
@@ -115,6 +116,7 @@ void main(string[] args)
         "pitch-base", "base pitch of an explosion voice (default: 0.96)", &pitchBase,
         "pitch-jitter", "random pitch spread (default: 0.08)", &pitchJitter,
         "position-jitter", "random position spread in metres (default: 0.12)", &positionJitter,
+        "explosion-gain", "event gain of the explosion (default: 2.5)", &explosionGain,
     );
 
     if(getoptResult.helpWanted)
@@ -367,7 +369,10 @@ void main(string[] args)
         if(announceExplosion)
         {
             announceExplosion = false;
-            events.post(SoundEvent(Vector3f(0, 1.5f, 16.0f), explosionBuffer), camera.position);
+            events.post(
+                SoundEvent(Vector3f(0, 1.5f, 16.0f), explosionBuffer, explosionGain),
+                camera.position,
+            );
             writeln("event: d=", cast(int) events.lastDistance, " m, delay=",
                 cast(int)(events.lastDelay * 1000.0), " ms, hf=",
                 cast(float) events.lastGainHf, ", occluded=", events.lastOccluded);
@@ -636,6 +641,7 @@ void setupAudio(bool noReverb)
     events.pitchBase = pitchBase;
     events.pitchJitter = pitchJitter;
     events.positionJitter = positionJitter;
+    events.maxGain = 8.0f;
     explosionBuffer = SoundBuffer.proceduralExplosion();
 }
 

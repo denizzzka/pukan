@@ -45,6 +45,8 @@ final class DelayedEventQueue
     float occlusionGain = 0.35f;
     /// Logs every started event with its applied gain.
     bool debugLog;
+    /// Upper bound for one voice after distance and occlusion.
+    float maxGain = 4.0f;
     /// Pitch of a voice is `pitchBase + uniform(0, pitchJitter)`.
     float pitchBase = 0.96f;
     float pitchJitter = 0.08f;
@@ -188,7 +190,7 @@ final class DelayedEventQueue
 
         const active = activeVoiceCount();
         const appliedGain = clamp(sound.gain * (occluded ? occlusionGain : 1.0f)
-            / (1.0f + distance * 0.005f), 0.0f, 2.0f)
+            / (1.0f + distance * 0.005f), 0.0f, maxGain)
             / cast(float) max(1, active);
         size_t index;
         auto source = acquire(index);
