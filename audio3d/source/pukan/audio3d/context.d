@@ -2,6 +2,7 @@ module pukan.audio3d.context;
 
 import dlib.math: Vector3f;
 import pukan.audio3d.binding;
+import pukan.audio3d.exceptions: AudioException, OpenAlException;
 import std.exception: enforce;
 import std.string: fromStringz, toStringz;
 
@@ -38,12 +39,12 @@ final class AudioContext
     this(string name = null)
     {
         device = alcOpenDevice(name is null || name.length == 0 ? null : name.toStringz);
-        enforce(device !is null, "cannot open an OpenAL device");
+        enforce!AudioException(device !is null, "cannot open an OpenAL device");
         deviceName = alcGetString(device, alcDefaultDeviceSpecifier).fromStringz.idup;
 
         context = alcCreateContext(device, null);
-        enforce(context !is null, "cannot create an OpenAL context");
-        enforce(alcMakeContextCurrent(context) != 0, "cannot make the OpenAL context current");
+        enforce!AudioException(context !is null, "cannot create an OpenAL context");
+        enforce!AudioException(alcMakeContextCurrent(context) != 0, "cannot make the OpenAL context current");
 
         efx = alcIsExtensionPresent(device, "ALC_EXT_EFX\0".ptr) != 0;
 
@@ -78,7 +79,7 @@ final class AudioContext
 
     void makeCurrent()
     {
-        enforce(alcMakeContextCurrent(context) != 0, "cannot make the OpenAL context current");
+        enforce!AudioException(alcMakeContextCurrent(context) != 0, "cannot make the OpenAL context current");
     }
 
     /// Orientation follows the OpenAL convention: forward and up in world space.
@@ -108,7 +109,7 @@ void checkError(string where)
 {
     const error = alGetError();
     if(error != alNoError)
-        enforce(false, where ~ ": OpenAL error " ~ errorText(error));
+        throw new OpenAlException(error, where ~ ": " ~ errorText(error));
 }
 
 private string errorText(int error)

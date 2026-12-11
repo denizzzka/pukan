@@ -3,6 +3,7 @@ module pukan.audio3d.buffer;
 import audioformats: AudioStream;
 import pukan.audio3d.binding;
 import pukan.audio3d.context: checkError;
+import pukan.audio3d.exceptions: AudioDecodeException, AudioException;
 import std.algorithm: clamp;
 import std.exception: enforce;
 import std.math: exp, sin;
@@ -24,13 +25,19 @@ final class SoundBuffer
     static SoundBuffer fromFile(string path)
     {
         AudioStream stream;
-        stream.openFromFile(path);
-        enforce(!stream.isError, "cannot decode " ~ path);
+        try
+            stream.openFromFile(path);
+        catch(Exception error)
+            throw new AudioDecodeException("cannot open " ~ path ~ ": " ~ error.msg,
+                __FILE__, __LINE__, error);
+
+        enforce!AudioDecodeException(!stream.isError, "cannot decode " ~ path);
 
         const channels = stream.getNumChannels();
-        enforce(channels >= 1 && channels <= 2, "unsupported channel count in " ~ path);
+        enforce!AudioDecodeException(channels >= 1 && channels <= 2,
+            "unsupported channel count in " ~ path);
         const rate = cast(int) stream.getSamplerate();
-        enforce(rate > 0, "invalid sample rate in " ~ path);
+        enforce!AudioDecodeException(rate > 0, "invalid sample rate in " ~ path);
 
         short[] pcm;
         float[4096] scratch;
@@ -50,7 +57,7 @@ final class SoundBuffer
             }
         }
 
-        enforce(pcm.length > 0, "empty audio file " ~ path);
+        enforce!AudioException(pcm.length > 0, "empty audio file " ~ path);
         return upload(pcm, rate);
     }
 
@@ -105,7 +112,7 @@ final class SoundBuffer
                 audible = true;
                 break;
             }
-        enforce(audible, "audio buffer contains only silence");
+        enforce!AudioException(audible, "audio buffer contains only silence");
 
         uint id;
         alGenBuffers(1, &id);
@@ -120,4 +127,14 @@ final class SoundBuffer
         if(id != 0)
             alDeleteBuffers(1, &id);
     }
+}
+
+unittest
+{
+    bool caught;
+    try
+        cast(void) SoundBuffer.fromFile("/no/such/sound.ogg");
+    catch(AudioDecodeException)
+        caught = true;
+    assert(caught);
 }
