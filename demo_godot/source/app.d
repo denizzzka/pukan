@@ -4,6 +4,9 @@ import pukan.graphics.g3d.axes: axisVector;
 import pukan.graphics.g3d.impostor: CellImpostor, Impostors;
 import pukan.graphics.g3d.occlusion: DepthRaster, currentOcclusion;
 import pukan.graphics.g3d.camera: cameraView, vulkanPerspectiveMatrix;
+import pukan.graphics.g3d.cube_target: CubeTarget;
+import pukan.graphics.g3d.panini: PaniniPost, PaniniSettings;
+import pukan.vulkan.image: transitionImageLayout;
 import pukan.graphics.g3d.fly_camera: FlyCamera;
 import pukan.graphics.g3d.portals: PortalGrid, PortalSet, RoomPortal;
 import pukan.graphics.g3d.shadow: sunCascadeCount;
@@ -40,7 +43,7 @@ import std.stdio: stderr, writeln;
 import std.algorithm: endsWith, startsWith;
 import std.array: join;
 import std.conv: to;
-import std.string: split, toStringz;
+import std.string: lastIndexOf, split, toStringz;
 
 alias appRequirements = Requirements!(SwapChain, GodotFactory, FrameBuilder, CullFrame);
 debug alias DebugEntities = AliasSeq!(FlightRecorder, LayerSettings);
@@ -765,6 +768,11 @@ void main(string[] args)
     bool fixedStep;
     bool noclip;
     bool noSpringArm;
+    bool paniniOption;
+    float paniniDistance = 0.4f;
+    float paniniSqueeze = -0.05f;
+    float paniniHfov = 220.0f;
+    uint paniniFace = 256;
     bool debugCapsule;
     string modelOption;
     float physicsHz = 60.0f;
@@ -860,6 +868,11 @@ void main(string[] args)
         "physics-hz", "fixed character tick rate", &physicsHz,
         "move-speed", "character speed in units per second; defaults to the Quake maximum", &moveSpeedOption,
         "model-scale", "scale the character model by this factor; 0 fits it to 1.8 units tall", &modelScaleOption,
+        "panini", "render through the Panini projection", &paniniOption,
+        "panini-d", "Panini compression, 0.3-0.6 (0.8 ultrawide)", &paniniDistance,
+        "panini-s", "Panini vertical squeeze, 0 to -0.05", &paniniSqueeze,
+        "panini-hfov", "Panini horizontal field of view in degrees", &paniniHfov,
+        "panini-face", "size of one cube face in pixels", &paniniFace,
         "fov", "vertical field of view in degrees", &fovOption,
         "near", "near clipping distance", &nearOption,
         "far", "far clipping distance", &farOption,
@@ -1028,6 +1041,32 @@ void main(string[] args)
     else
         scene = new Scene(device, surface, &windowSizeChanged, surfaceFormat, "demo_godot", depthFormat);
     scope(exit) destroy(scene);
+
+    CubeTarget paniniCube;
+    RenderTarget cubeTarget;
+    PaniniPost paniniPost;
+    Screenshot paniniShot;
+    bool paniniCubeReady;
+    size_t cubeFaceCount;
+    if(paniniOption)
+    {
+        cubeTarget = scene.addOffscreenTarget(VkExtent2D(paniniFace, paniniFace));
+        paniniCube = new CubeTarget(device, scene.swapChain.imageFormat,
+            VkExtent2D(paniniFace, paniniFace));
+        paniniShot = new Screenshot(device, scene.swapChain.imageExtent.width,
+            scene.swapChain.imageExtent.height, scene.swapChain.imageFormat);
+        stderr.writeln("panini: d=", paniniDistance, " s=", paniniSqueeze,
+            " hfov=", paniniHfov, " face=", paniniFace);
+    }
+    scope(exit)
+    {
+        if(paniniShot !is null)
+            destroy(paniniShot);
+        if(paniniPost !is null)
+            destroy(paniniPost);
+        if(paniniCube !is null)
+            destroy(paniniCube);
+    }
 
     writeln("depth: ", scene.renderPass.depthFormat);
     scene.frameRateLimit = offscreen ? 0 : 60;
@@ -2168,6 +2207,28 @@ void main(string[] args)
                 scene.renderPass.updateData(renderData);
             }
 
+            const bool paniniCubePass = paniniOption && renderTarget is cubeTarget;
+            auto frameUi = scene.ui;
+            if(paniniCubePass)
+            {
+                static const Vector3f[6] directions = [
+                    Vector3f(1, 0, 0), Vector3f(-1, 0, 0),
+                    Vector3f(0, 1, 0), Vector3f(0, -1, 0),
+                    Vector3f(0, 0, 1), Vector3f(0, 0, -1),
+                ];
+                static const Vector3f[6] ups = [
+                    Vector3f(0, 1, 0), Vector3f(0, 1, 0),
+                    Vector3f(0, 0, -1), Vector3f(0, 0, 1),
+                    Vector3f(0, 1, 0), Vector3f(0, 1, 0),
+                ];
+                const face = cubeFaceCount % 6;
+                const eye = camera.position;
+                wtb.view = cameraView(eye, eye + directions[face], ups[face]);
+                wtb.proj = vulkanPerspectiveMatrix(90.0f, 1.0f,
+                    nearPlane, farPlane);
+                scene.ui = null;
+            }
+
             scene.updateFrameUniforms(frame, 0, wtb);
             godotScene.refreshBuffers(frame.commandBuffer);
 
@@ -2516,6 +2577,93 @@ void main(string[] args)
                 },
             );
 
+            if(paniniCubePass)
+            {
+                const uint face = cast(uint)(cubeFaceCount % 6);
+
+                transitionImageLayout(frame.commandBuffer, frame.image,
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+
+                transitionImageLayout(frame.commandBuffer, paniniCube.image,
+                    cubeFaceCount < 6
+                        ? VK_IMAGE_LAYOUT_UNDEFINED
+                        : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    0, 1, VK_IMAGE_ASPECT_COLOR_BIT, face, 1);
+
+                VkImageBlit blit;
+                blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                blit.srcSubresource.layerCount = 1;
+                blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                blit.dstSubresource.baseArrayLayer = face;
+                blit.dstSubresource.layerCount = 1;
+                blit.srcOffsets[0] = VkOffset3D(0, 0, 0);
+                blit.srcOffsets[1] = VkOffset3D(paniniFace, paniniFace, 1);
+                blit.dstOffsets[0] = VkOffset3D(0, 0, 0);
+                blit.dstOffsets[1] = VkOffset3D(paniniFace, paniniFace, 1);
+                vkCmdBlitImage(frame.commandBuffer, frame.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    paniniCube.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    1, &blit, VK_FILTER_LINEAR);
+
+                transitionImageLayout(frame.commandBuffer, paniniCube.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    0, 1, VK_IMAGE_ASPECT_COLOR_BIT, face, 1);
+
+                transitionImageLayout(frame.commandBuffer, frame.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+
+                ++cubeFaceCount;
+                if(cubeFaceCount >= 6)
+                {
+                    paniniCubeReady = true;
+                    cubeTarget.paused = true;
+                }
+                scene.ui = frameUi;
+            }
+            else if(paniniOption && paniniCubeReady
+                && renderTarget is scene.targets[0])
+            {
+                if(paniniPost is null)
+                    paniniPost = new PaniniPost(device, scene.pipelineFactory,
+                        scene.swapChain.imageFormat);
+                paniniPost.setFaces(paniniCube.view, frameIndex);
+                PaniniSettings settings;
+                settings.distance = paniniDistance;
+                settings.squeeze = paniniSqueeze;
+                settings.hfov = paniniHfov;
+                settings.right = camera.right;
+                settings.up = camera.up;
+                settings.forward = camera.forward;
+                VkViewport viewport = {
+                    x: 0.0f, y: 0.0f,
+                    width: cast(float) renderTarget.extent.width,
+                    height: cast(float) renderTarget.extent.height,
+                    minDepth: 0.0f, maxDepth: 1.0f,
+                };
+                VkRect2D scissor = {
+                    offset: VkOffset2D(0, 0), extent: renderTarget.extent,
+                };
+                paniniPost.record(frame.commandBuffer, frame.imageView,
+                    renderTarget.extent, settings, viewport, scissor);
+                if(paniniShot !is null && screenshotPath.length
+                    && frameIndex == captureFrame)
+                    paniniShot.record(frame.commandBuffer, frame.image);
+            }
+
             streamScreen.occluded = raster.rejected;
             streamScreen.kernel = scene.occlusionRejections;
 
@@ -2540,6 +2688,18 @@ void main(string[] args)
                 "f%5s active %4s pending %3s +%2s -%2s load %6.2f unload %5.2f frame %6.2f",
                 frameIndex, borderActive, borderPending, borderEntered, borderLeft,
                 borderLoad, borderUnload, frameMs);
+
+        if(paniniShot !is null && screenshotPath.length
+            && frameIndex == captureFrame)
+        {
+            vkDeviceWaitIdle(device.device);
+            const dot = screenshotPath.lastIndexOf('.');
+            const paniniPath = dot
+                ? screenshotPath[0 .. dot] ~ "-panini" ~ screenshotPath[dot .. $]
+                : screenshotPath ~ "-panini";
+            paniniShot.save(paniniPath);
+            writeln("panini screenshot saved to ", paniniPath);
+        }
 
         if(screenshotPath.length && frameIndex == captureFrame)
             writeln("screenshot saved to ", screenshotPath);

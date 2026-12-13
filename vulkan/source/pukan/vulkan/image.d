@@ -450,6 +450,8 @@ void transitionImageLayout(
     uint baseMip = 0,
     uint mipCount = 1,
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+    uint baseLayer = 0,
+    uint layerCount = 1,
 )
 {
     VkImageMemoryBarrier barrier;
@@ -464,8 +466,8 @@ void transitionImageLayout(
     barrier.subresourceRange.aspectMask = aspect;
     barrier.subresourceRange.baseMipLevel = baseMip;
     barrier.subresourceRange.levelCount = mipCount;
-    barrier.subresourceRange.baseArrayLayer = 0;
-    barrier.subresourceRange.layerCount = 1;
+    barrier.subresourceRange.baseArrayLayer = baseLayer;
+    barrier.subresourceRange.layerCount = layerCount;
 
     vkCmdPipelineBarrier(buf, srcStage, dstStage, 0, 0, null, 0, null, 1, &barrier);
 }

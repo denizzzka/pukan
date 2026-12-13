@@ -1,9 +1,9 @@
 #version 460
 
-/// Panini post-process: reprojects a six-face cube map into a single Panini
+/// Panini post-process: reprojects a six-face image array into a single Panini
 /// view. D is the compression, S the vertical squeeze, hfov the horizontal
 /// field of view in radians, viewport the rectangle to draw (x, y, w, h).
-layout(set = 0, binding = 0) uniform samplerCube faceCube;
+layout(set = 0, binding = 0) uniform sampler2DArray faceCube;
 
 layout(push_constant) uniform Push
 {
@@ -12,6 +12,9 @@ layout(push_constant) uniform Push
     float hfov;
     float aspect;
     vec4 viewport;
+    vec4 camRight;
+    vec4 camUp;
+    vec4 camForward;
 } push;
 
 layout(location = 0) out vec4 outColor;
@@ -59,51 +62,59 @@ float invertPhi(float theta, float target)
     return 0.5 * (lo + hi);
 }
 
+/// Each face uses the view basis the renderer used; right = cross(forward, up)
 vec4 sampleCube(vec3 dir)
 {
-    vec3 a = abs(dir);
+    const vec3 a = abs(dir);
     uint face;
-    float u;
-    float v;
     float denom;
+    vec3 forward;
+    vec3 right;
+    vec3 up;
 
     if(a.x >= a.y && a.x >= a.z)
     {
         face = dir.x > 0.0 ? 0u : 1u;
         denom = a.x;
-        u = dir.x > 0.0 ? dir.z : -dir.z;
-        v = dir.y;
+        if(face == 0u)
+        {
+            forward = vec3(1, 0, 0); right = vec3(0, 0, 1); up = vec3(0, 1, 0);
+        }
+        else
+        {
+            forward = vec3(-1, 0, 0); right = vec3(0, 0, -1); up = vec3(0, 1, 0);
+        }
     }
     else if(a.y >= a.z)
     {
         face = dir.y > 0.0 ? 2u : 3u;
         denom = a.y;
-        u = dir.y > 0.0 ? -dir.z : dir.z;
-        v = dir.y > 0.0 ? -dir.x : dir.x;
+        if(face == 2u)
+        {
+            forward = vec3(0, 1, 0); right = vec3(-1, 0, 0); up = vec3(0, 0, -1);
+        }
+        else
+        {
+            forward = vec3(0, -1, 0); right = vec3(-1, 0, 0); up = vec3(0, 0, 1);
+        }
     }
     else
     {
         face = dir.z > 0.0 ? 4u : 5u;
         denom = a.z;
-        u = dir.z > 0.0 ? dir.x : -dir.x;
-        v = dir.y;
+        if(face == 4u)
+        {
+            forward = vec3(0, 0, 1); right = vec3(-1, 0, 0); up = vec3(0, 1, 0);
+        }
+        else
+        {
+            forward = vec3(0, 0, -1); right = vec3(1, 0, 0); up = vec3(0, 1, 0);
+        }
     }
 
-    vec3 forward;
-    vec3 right;
-    vec3 up;
-    switch(face)
-    {
-    case 0u: forward = vec3(1,0,0); right = vec3(0,0,1);  up = vec3(0,1,0); break;
-    case 1u: forward = vec3(-1,0,0); right = vec3(0,0,-1); up = vec3(0,1,0); break;
-    case 2u: forward = vec3(0,1,0); right = vec3(0,0,-1);  up = vec3(0,0,-1); break;
-    case 3u: forward = vec3(0,-1,0); right = vec3(0,0,1);  up = vec3(0,0,1); break;
-    case 4u: forward = vec3(0,0,1); right = vec3(1,0,0);   up = vec3(0,1,0); break;
-    default: forward = vec3(0,0,-1); right = vec3(-1,0,0); up = vec3(0,1,0); break;
-    }
-
-    return texture(faceCube,
-        normalize(forward + right * u / denom + up * v / denom));
+    const float u = 0.5 * (dot(dir, right) / denom + 1.0);
+    const float v = 0.5 * (1.0 - dot(dir, up) / denom);
+    return texture(faceCube, vec3(u, v, float(face)));
 }
 
 void main()
@@ -121,11 +132,14 @@ void main()
     const float theta = sign(nx) * invertTheta(abs(nx), halfFov);
     const float phi = invertPhi(theta, ny);
 
-    const vec3 dir = vec3(
+    const vec3 viewDir = vec3(
         sin(theta) * cos(phi),
         sin(phi),
         -cos(theta) * cos(phi)
     );
+    const vec3 dir = push.camRight.xyz * viewDir.x
+        + push.camUp.xyz * viewDir.y
+        - push.camForward.xyz * viewDir.z;
 
     const vec4 color = sampleCube(dir);
     outColor = vec4(color.rgb, 1.0);

@@ -13,6 +13,7 @@ import pukan.vulkan.pipelines: FixedState, GraphicsPipelineCfg, PipelineFactory,
 import pukan.vulkan.renderpass: RenderPass;
 import pukan.vulkan.resources.vkobj: VkObj;
 import pukan.graphics.common.shaders: shaderStage;
+import dlib.math: Vector3f;
 import std.math: PI;
 
 /// Parameters of the Panini view. D is compression, S vertical squeeze.
@@ -26,6 +27,10 @@ struct PaniniSettings
     float hfov = 220.0f;
     /// Side of one square cube face
     uint faceSize = 256;
+    /// Camera basis the cube faces were rendered from. Defaults to -Z forward
+    Vector3f right = Vector3f(1, 0, 0);
+    Vector3f up = Vector3f(0, 1, 0);
+    Vector3f forward = Vector3f(0, 0, -1);
 }
 
 /// Push constants, must match panini.frag
@@ -39,6 +44,9 @@ private struct PaniniPush
     float y;
     float width;
     float height;
+    float[4] camRight;
+    float[4] camUp;
+    float[4] camForward;
 }
 
 /// Colour-only render pass that draws the Panini quad over the target image
@@ -97,16 +105,20 @@ final class PaniniRenderPass : RenderPass
     }
 }
 
-/// The reusable post-process. One instance serves every frame; face image
-/// views are updated through `setFaces` before recording a pass.
+/// The reusable post-process. One instance serves every frame; each eye keeps
+/// its own face view and descriptor set, so a stereo pair can record two
+/// independent Panini passes into the two halves of a target.
 final class PaniniPost
 {
+    /// Left and right eye indices
+    enum eyeCount = 2;
+
     private LogicalDevice device;
     PaniniRenderPass pass;
     GraphicsPipelineCfg pipeline;
     private VkSampler sampler;
-    private VkDescriptorSet[3] descriptorSets;
-    private VkDescriptorSet activeSet;
+    private VkDescriptorSet[3][eyeCount] descriptorSets;
+    private VkDescriptorSet[eyeCount] activeSet;
     private VkDescriptorSetLayoutBinding[6] bindings;
 
     this(LogicalDevice device, PipelineFactory pipelines, VkFormat imageFormat)
@@ -149,8 +161,9 @@ final class PaniniPost
         ));
         pipeline = pipelines.acquire(technique, pass, 0);
         auto allocator = pipelines.descriptorAllocator(technique);
-        foreach(ref set; descriptorSets)
-            set = allocator.allocate();
+        foreach(ref eyeSets; descriptorSets)
+            foreach(ref set; eyeSets)
+                set = allocator.allocate();
 
         VkSamplerCreateInfo samplerInfo = {
             sType: VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -177,11 +190,12 @@ final class PaniniPost
             destroy(pass);
     }
 
-    /// Points the pass at the current six-face atlas image view.
-    void setFaces(VkImageView cube, size_t frameSlot)
+    /// Points one eye at its six-face image view.
+    void setFaces(VkImageView cube, size_t frameSlot, size_t eye = 0)
+    in(eye < eyeCount)
     {
-        activeSet = descriptorSets[frameSlot % descriptorSets.length];
-        auto descriptorSet = activeSet;
+        activeSet[eye] = descriptorSets[eye][frameSlot % descriptorSets[eye].length];
+        auto descriptorSet = activeSet[eye];
         VkDescriptorImageInfo[1] images;
         images[0] = VkDescriptorImageInfo(
             imageLayout: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -196,14 +210,19 @@ final class PaniniPost
             descriptorCount: 1,
             descriptorType: VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
             pImageInfo: images.ptr,
-        };        scope writes = [write];
-        device.updateDescriptorSets(writes);    }
+        };
+        scope writes = [write];
+        device.updateDescriptorSets(writes);
+    }
 
-    /// Records one Panini view into an already begun render pass.
+    /// Records one Panini view into an already begun render pass. The eye
+    /// selects the descriptor set written by `setFaces`.
     void record(ref VkCommandBuffer cb, VkImageView colorView,
                 VkExtent2D extent, PaniniSettings settings,
-                VkViewport viewport, VkRect2D scissor)
-    {        VkFramebufferCreateInfo framebufferInfo = {
+                VkViewport viewport, VkRect2D scissor, size_t eye = 0)
+    in(eye < eyeCount)
+    {
+        VkFramebufferCreateInfo framebufferInfo = {
             sType: VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
             renderPass: pass.vkRenderPass,
             attachmentCount: 1,
@@ -212,24 +231,33 @@ final class PaniniPost
             height: extent.height,
             layers: 1,
         };
-        auto framebuffer = VkObj!VkFramebuffer(device.releaseQueue, framebufferInfo);        VkRenderPassBeginInfo info = {
+        auto framebuffer = VkObj!VkFramebuffer(device.releaseQueue, framebufferInfo);
+
+        VkRenderPassBeginInfo info = {
             sType: VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
             renderPass: pass.vkRenderPass,
             framebuffer: framebuffer.vk,
             renderArea: VkRect2D(offset: VkOffset2D(0, 0), extent: extent),
-        };        vkCmdBeginRenderPass(cb, &info, VK_SUBPASS_CONTENTS_INLINE);
+        };
+        vkCmdBeginRenderPass(cb, &info, VK_SUBPASS_CONTENTS_INLINE);
 
         vkCmdSetViewport(cb, 0, 1, &viewport);
         vkCmdSetScissor(cb, 0, 1, &scissor);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            pipeline.graphicsPipeline);        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            pipeline.pipelineLayout, 0, 1, &activeSet, 0, null);
+            pipeline.graphicsPipeline);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipeline.pipelineLayout, 0, 1, &activeSet[eye], 0, null);
 
         const aspect = cast(float) extent.width / extent.height;
         const push = PaniniPush(settings.distance, settings.squeeze,
             cast(float)(settings.hfov * PI / 180.0), aspect,
-            viewport.x, viewport.y, viewport.width, viewport.height);
+            viewport.x, viewport.y, viewport.width, viewport.height,
+            [settings.right.x, settings.right.y, settings.right.z, 0.0f],
+            [settings.up.x, settings.up.y, settings.up.z, 0.0f],
+            [settings.forward.x, settings.forward.y, settings.forward.z, 0.0f]);
         vkCmdPushConstants(cb, pipeline.pipelineLayout,
-            VK_SHADER_STAGE_FRAGMENT_BIT, 0, PaniniPush.sizeof, &push);        vkCmdDraw(cb, 3, 1, 0, 0);        vkCmdEndRenderPass(cb);
+            VK_SHADER_STAGE_FRAGMENT_BIT, 0, PaniniPush.sizeof, &push);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        vkCmdEndRenderPass(cb);
     }
 }
