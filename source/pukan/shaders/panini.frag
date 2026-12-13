@@ -1,5 +1,7 @@
 #version 460
 
+#include "panini_faces.glsl"
+
 /// Panini post-process: reprojects a six-face image array into a single Panini
 /// view. D is the compression, S the vertical squeeze, hfov the horizontal
 /// field of view in radians, viewport the rectangle to draw (x, y, w, h).
@@ -65,52 +67,12 @@ float invertPhi(float theta, float target)
 /// Each face uses the view basis the renderer used; right = cross(forward, up)
 vec4 sampleCube(vec3 dir)
 {
-    const vec3 a = abs(dir);
-    uint face;
-    float denom;
+    const uint face = paniniFaceOf(dir);
+    const float denom = max(max(abs(dir.x), abs(dir.y)), abs(dir.z));
     vec3 forward;
     vec3 right;
     vec3 up;
-
-    if(a.x >= a.y && a.x >= a.z)
-    {
-        face = dir.x > 0.0 ? 0u : 1u;
-        denom = a.x;
-        if(face == 0u)
-        {
-            forward = vec3(1, 0, 0); right = vec3(0, 0, 1); up = vec3(0, 1, 0);
-        }
-        else
-        {
-            forward = vec3(-1, 0, 0); right = vec3(0, 0, -1); up = vec3(0, 1, 0);
-        }
-    }
-    else if(a.y >= a.z)
-    {
-        face = dir.y > 0.0 ? 2u : 3u;
-        denom = a.y;
-        if(face == 2u)
-        {
-            forward = vec3(0, 1, 0); right = vec3(-1, 0, 0); up = vec3(0, 0, -1);
-        }
-        else
-        {
-            forward = vec3(0, -1, 0); right = vec3(-1, 0, 0); up = vec3(0, 0, 1);
-        }
-    }
-    else
-    {
-        face = dir.z > 0.0 ? 4u : 5u;
-        denom = a.z;
-        if(face == 4u)
-        {
-            forward = vec3(0, 0, 1); right = vec3(-1, 0, 0); up = vec3(0, 1, 0);
-        }
-        else
-        {
-            forward = vec3(0, 0, -1); right = vec3(1, 0, 0); up = vec3(0, 1, 0);
-        }
-    }
+    paniniFaceBasis(face, forward, right, up);
 
     const float u = 0.5 * (dot(dir, right) / denom + 1.0);
     const float v = 0.5 * (1.0 - dot(dir, up) / denom);

@@ -77,6 +77,8 @@ final class CubeTarget
     {
         if(sampler)
             vkDestroySampler(device, sampler, device.alloc);
+        if(imageMemory !is null)
+            destroy(imageMemory);
     }
 
     @property VkImage image() { return imageMemory.image; }

@@ -769,10 +769,13 @@ void main(string[] args)
     bool noclip;
     bool noSpringArm;
     bool paniniOption;
+    bool paniniStereo;
+    bool paniniCrossEyed;
     float paniniDistance = 0.4f;
     float paniniSqueeze = -0.05f;
     float paniniHfov = 220.0f;
     uint paniniFace = 256;
+    float paniniEyeSep = 0.12f;
     bool debugCapsule;
     string modelOption;
     float physicsHz = 60.0f;
@@ -873,6 +876,9 @@ void main(string[] args)
         "panini-s", "Panini vertical squeeze, 0 to -0.05", &paniniSqueeze,
         "panini-hfov", "Panini horizontal field of view in degrees", &paniniHfov,
         "panini-face", "size of one cube face in pixels", &paniniFace,
+        "panini-stereo", "render one cube per eye, side by side", &paniniStereo,
+        "panini-cross-eyed", "swap the two stereo halves", &paniniCrossEyed,
+        "panini-eye-sep", "distance between the two cube cameras", &paniniEyeSep,
         "fov", "vertical field of view in degrees", &fovOption,
         "near", "near clipping distance", &nearOption,
         "far", "far clipping distance", &farOption,
@@ -1042,21 +1048,24 @@ void main(string[] args)
         scene = new Scene(device, surface, &windowSizeChanged, surfaceFormat, "demo_godot", depthFormat);
     scope(exit) destroy(scene);
 
-    CubeTarget paniniCube;
+    CubeTarget[2] paniniCubes;
     RenderTarget cubeTarget;
     PaniniPost paniniPost;
     Screenshot paniniShot;
     bool paniniCubeReady;
     size_t cubeFaceCount;
+    const size_t paniniEyeCount = paniniStereo ? 2 : 1;
     if(paniniOption)
     {
         cubeTarget = scene.addOffscreenTarget(VkExtent2D(paniniFace, paniniFace));
-        paniniCube = new CubeTarget(device, scene.swapChain.imageFormat,
-            VkExtent2D(paniniFace, paniniFace));
+        foreach(eye; 0 .. paniniEyeCount)
+            paniniCubes[eye] = new CubeTarget(device, scene.swapChain.imageFormat,
+                VkExtent2D(paniniFace, paniniFace));
         paniniShot = new Screenshot(device, scene.swapChain.imageExtent.width,
             scene.swapChain.imageExtent.height, scene.swapChain.imageFormat);
         stderr.writeln("panini: d=", paniniDistance, " s=", paniniSqueeze,
-            " hfov=", paniniHfov, " face=", paniniFace);
+            " hfov=", paniniHfov, " face=", paniniFace,
+            " stereo=", paniniStereo, " eye-sep=", paniniEyeSep);
     }
     scope(exit)
     {
@@ -1064,8 +1073,9 @@ void main(string[] args)
             destroy(paniniShot);
         if(paniniPost !is null)
             destroy(paniniPost);
-        if(paniniCube !is null)
-            destroy(paniniCube);
+        foreach(ref cube; paniniCubes)
+            if(cube !is null)
+                destroy(cube);
     }
 
     writeln("depth: ", scene.renderPass.depthFormat);
@@ -2222,7 +2232,9 @@ void main(string[] args)
                     Vector3f(0, 1, 0), Vector3f(0, 1, 0),
                 ];
                 const face = cubeFaceCount % 6;
-                const eye = camera.position;
+                const eyeIdx = paniniStereo ? cubeFaceCount / 6 : 0;
+                const offset = (eyeIdx == 0 ? -0.5f : 0.5f) * paniniEyeSep;
+                const eye = camera.position + camera.right * offset;
                 wtb.view = cameraView(eye, eye + directions[face], ups[face]);
                 wtb.proj = vulkanPerspectiveMatrix(90.0f, 1.0f,
                     nearPlane, farPlane);
@@ -2579,7 +2591,9 @@ void main(string[] args)
 
             if(paniniCubePass)
             {
+                const size_t eyeIdx = paniniStereo ? cubeFaceCount / 6 : 0;
                 const uint face = cast(uint)(cubeFaceCount % 6);
+                auto cubeImage = paniniCubes[eyeIdx].image;
 
                 transitionImageLayout(frame.commandBuffer, frame.image,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -2588,8 +2602,8 @@ void main(string[] args)
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 
-                transitionImageLayout(frame.commandBuffer, paniniCube.image,
-                    cubeFaceCount < 6
+                transitionImageLayout(frame.commandBuffer, cubeImage,
+                    cubeFaceCount < paniniEyeCount * 6
                         ? VK_IMAGE_LAYOUT_UNDEFINED
                         : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -2609,10 +2623,10 @@ void main(string[] args)
                 blit.dstOffsets[1] = VkOffset3D(paniniFace, paniniFace, 1);
                 vkCmdBlitImage(frame.commandBuffer, frame.image,
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    paniniCube.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    cubeImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     1, &blit, VK_FILTER_LINEAR);
 
-                transitionImageLayout(frame.commandBuffer, paniniCube.image,
+                transitionImageLayout(frame.commandBuffer, cubeImage,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -2627,7 +2641,7 @@ void main(string[] args)
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 
                 ++cubeFaceCount;
-                if(cubeFaceCount >= 6)
+                if(cubeFaceCount >= paniniEyeCount * 6)
                 {
                     paniniCubeReady = true;
                     cubeTarget.paused = true;
@@ -2640,7 +2654,6 @@ void main(string[] args)
                 if(paniniPost is null)
                     paniniPost = new PaniniPost(device, scene.pipelineFactory,
                         scene.swapChain.imageFormat);
-                paniniPost.setFaces(paniniCube.view, frameIndex);
                 PaniniSettings settings;
                 settings.distance = paniniDistance;
                 settings.squeeze = paniniSqueeze;
@@ -2648,17 +2661,34 @@ void main(string[] args)
                 settings.right = camera.right;
                 settings.up = camera.up;
                 settings.forward = camera.forward;
-                VkViewport viewport = {
-                    x: 0.0f, y: 0.0f,
-                    width: cast(float) renderTarget.extent.width,
-                    height: cast(float) renderTarget.extent.height,
-                    minDepth: 0.0f, maxDepth: 1.0f,
-                };
-                VkRect2D scissor = {
-                    offset: VkOffset2D(0, 0), extent: renderTarget.extent,
-                };
-                paniniPost.record(frame.commandBuffer, frame.imageView,
-                    renderTarget.extent, settings, viewport, scissor);
+
+                const uint halfWidth = renderTarget.extent.width / (paniniStereo ? 2u : 1u);
+                if(paniniStereo)
+                    settings.aspect = cast(float) halfWidth
+                        / renderTarget.extent.height;
+                foreach(eye; 0 .. paniniEyeCount)
+                {
+                    paniniPost.setFaces(paniniCubes[eye].view, frameIndex, eye);
+
+                    const uint x = paniniStereo && (paniniCrossEyed ? eye == 0 : eye == 1)
+                        ? halfWidth : 0;
+                    const uint width = paniniStereo
+                        ? (x == 0 ? halfWidth : renderTarget.extent.width - halfWidth)
+                        : renderTarget.extent.width;
+
+                    VkViewport viewport = {
+                        x: cast(float) x, y: 0.0f,
+                        width: cast(float) width,
+                        height: cast(float) renderTarget.extent.height,
+                        minDepth: 0.0f, maxDepth: 1.0f,
+                    };
+                    VkRect2D scissor = {
+                        offset: VkOffset2D(cast(int) x, 0),
+                        extent: VkExtent2D(width, renderTarget.extent.height),
+                    };
+                    paniniPost.record(frame.commandBuffer, frame.imageView,
+                        renderTarget.extent, settings, viewport, scissor, eye);
+                }
                 if(paniniShot !is null && screenshotPath.length
                     && frameIndex == captureFrame)
                     paniniShot.record(frame.commandBuffer, frame.image);

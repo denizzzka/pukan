@@ -25,6 +25,9 @@ struct PaniniSettings
     float squeeze = -0.05f;
     /// Horizontal field of view in degrees, up to about 220 at D = 0.4
     float hfov = 220.0f;
+    /// Aspect of the projected view; 0 derives it from the render extent.
+    /// Set it for a sub-viewport such as one half of a stereo pair.
+    float aspect = 0.0f;
     /// Side of one square cube face
     uint faceSize = 256;
     /// Camera basis the cube faces were rendered from. Defaults to -Z forward
@@ -248,7 +251,9 @@ final class PaniniPost
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
             pipeline.pipelineLayout, 0, 1, &activeSet[eye], 0, null);
 
-        const aspect = cast(float) extent.width / extent.height;
+        const aspect = settings.aspect > 0.0f
+            ? settings.aspect
+            : cast(float) extent.width / extent.height;
         const push = PaniniPush(settings.distance, settings.squeeze,
             cast(float)(settings.hfov * PI / 180.0), aspect,
             viewport.x, viewport.y, viewport.width, viewport.height,
