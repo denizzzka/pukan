@@ -16,6 +16,15 @@ layout(binding = MATERIAL_UNIFORM) uniform MaterialBlock
     Material material;
 } ubo;
 
+#ifdef GHOST_ALPHA
+// Ghosts read the multiplier from a push constant so callers keep control of
+// it; the vertex model matrix occupies the first range of the same layout.
+layout(push_constant) uniform GhostAlpha
+{
+    layout(offset = 64) float value;
+} ghostAlpha;
+#endif
+
 layout(binding = MATERIAL_BASE_COLOR) uniform sampler2D baseColorTexture;
 layout(binding = MATERIAL_METALLIC_ROUGHNESS) uniform sampler2D metallicRoughnessTexture;
 layout(binding = MATERIAL_NORMAL) uniform sampler2D normalTexture;
@@ -427,6 +436,10 @@ void pukanPbrMain()
 #if defined(UNLIT) || defined(LIT)
     // These paths stop at display colour, so fog blends in after the shading
     color = applyFog(color, fragPosition);
+#endif
+
+#ifdef GHOST_ALPHA
+    outAlpha *= ghostAlpha.value;
 #endif
 
 #ifdef OIT

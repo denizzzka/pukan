@@ -1,6 +1,14 @@
 module pukan.graphics.g3d.pbr.pipeline_set;
 
 import dlib.math: Matrix4x4f, Vector2f, Vector3f, Vector4f;
+
+private enum ghostFragmentPush = VkPushConstantRange(
+    stageFlags: VK_SHADER_STAGE_FRAGMENT_BIT,
+    offset: Matrix4x4f.sizeof,
+    size: float.sizeof,
+);
+
+private enum string ghostSpv(string name) = name[0 .. $ - 4] ~ "_ghost.spv";
 import pukan.material_bindings;
 import pukan.graphics.g3d.pbr.mesh: staticInstanceBinding;
 import pukan.graphics.g3d.pbr.pipelines: LazyPipeline, PbrPipelineVariants, PbrPipelines, PbrProfile, pbrGltfActive, pbrGodotActive;
@@ -255,26 +263,23 @@ private struct PbrPipelineBuilder
         auto result = new PbrPipelines;
         result.factory = pipelines;
 
-        auto skinnedPbr = shaderStages!"mesh_pbr_frag.spv"();
-        auto staticPbr = staticShaderStages!"mesh_pbr_frag.spv"();
+        result.skinned.pbr.ibl = createVariants!(true, "mesh_pbr_frag.spv", "mesh_pbr_frag_oit.spv")("PBR", renderPass);
+        result.skinned.pbr.analytic = createVariants!(true, "mesh_pbr_frag_analytic.spv", "mesh_pbr_frag_oit_analytic.spv")("PBR analytic sky", renderPass);
+        result.skinned.pbr.none = createVariants!(true, "mesh_pbr_frag_nosky.spv", "mesh_pbr_frag_oit_nosky.spv")("PBR no sky", renderPass);
+        result.skinned.pbrCore.ibl = createVariants!(true, "mesh_pbr_frag_core.spv", "mesh_pbr_frag_core_oit.spv")("PBR core", renderPass);
+        result.skinned.pbrCore.analytic = createVariants!(true, "mesh_pbr_frag_core_analytic.spv", "mesh_pbr_frag_core_oit_analytic.spv")("PBR core analytic sky", renderPass);
+        result.skinned.pbrCore.none = createVariants!(true, "mesh_pbr_frag_core_nosky.spv", "mesh_pbr_frag_core_oit_nosky.spv")("PBR core no sky", renderPass);
+        result.skinned.lit = createVariants!(true, "mesh_pbr_frag_lit.spv", "mesh_pbr_frag_lit_oit.spv")("PBR lit", renderPass);
+        result.skinned.unlit = createVariants!(true, "mesh_pbr_frag_unlit.spv", "mesh_pbr_frag_unlit_oit.spv")("PBR unlit", renderPass);
 
-        result.skinned.pbr.ibl = createVariants("PBR", skinnedPbr, shaderStages!"mesh_pbr_frag_oit.spv"(), renderPass);
-        result.skinned.pbr.analytic = createVariants("PBR analytic sky", shaderStages!"mesh_pbr_frag_analytic.spv"(), shaderStages!"mesh_pbr_frag_oit_analytic.spv"(), renderPass);
-        result.skinned.pbr.none = createVariants("PBR no sky", shaderStages!"mesh_pbr_frag_nosky.spv"(), shaderStages!"mesh_pbr_frag_oit_nosky.spv"(), renderPass);
-        result.skinned.pbrCore.ibl = createVariants("PBR core", shaderStages!"mesh_pbr_frag_core.spv"(), shaderStages!"mesh_pbr_frag_core_oit.spv"(), renderPass);
-        result.skinned.pbrCore.analytic = createVariants("PBR core analytic sky", shaderStages!"mesh_pbr_frag_core_analytic.spv"(), shaderStages!"mesh_pbr_frag_core_oit_analytic.spv"(), renderPass);
-        result.skinned.pbrCore.none = createVariants("PBR core no sky", shaderStages!"mesh_pbr_frag_core_nosky.spv"(), shaderStages!"mesh_pbr_frag_core_oit_nosky.spv"(), renderPass);
-        result.skinned.lit = createVariants("PBR lit", shaderStages!"mesh_pbr_frag_lit.spv"(), shaderStages!"mesh_pbr_frag_lit_oit.spv"(), renderPass);
-        result.skinned.unlit = createVariants("PBR unlit", shaderStages!"mesh_pbr_frag_unlit.spv"(), shaderStages!"mesh_pbr_frag_unlit_oit.spv"(), renderPass);
-
-        result.unskinned.pbr.ibl = createVariants("PBR static", staticPbr, staticShaderStages!"mesh_pbr_frag_oit.spv"(), renderPass);
-        result.unskinned.pbr.analytic = createVariants("PBR static analytic sky", staticShaderStages!"mesh_pbr_frag_analytic.spv"(), staticShaderStages!"mesh_pbr_frag_oit_analytic.spv"(), renderPass);
-        result.unskinned.pbr.none = createVariants("PBR static no sky", staticShaderStages!"mesh_pbr_frag_nosky.spv"(), staticShaderStages!"mesh_pbr_frag_oit_nosky.spv"(), renderPass);
-        result.unskinned.pbrCore.ibl = createVariants("PBR static core", staticShaderStages!"mesh_pbr_frag_core.spv"(), staticShaderStages!"mesh_pbr_frag_core_oit.spv"(), renderPass);
-        result.unskinned.pbrCore.analytic = createVariants("PBR static core analytic sky", staticShaderStages!"mesh_pbr_frag_core_analytic.spv"(), staticShaderStages!"mesh_pbr_frag_core_oit_analytic.spv"(), renderPass);
-        result.unskinned.pbrCore.none = createVariants("PBR static core no sky", staticShaderStages!"mesh_pbr_frag_core_nosky.spv"(), staticShaderStages!"mesh_pbr_frag_core_oit_nosky.spv"(), renderPass);
-        result.unskinned.lit = createVariants("PBR static lit", staticShaderStages!"mesh_pbr_frag_lit.spv"(), staticShaderStages!"mesh_pbr_frag_lit_oit.spv"(), renderPass);
-        result.unskinned.unlit = createVariants("PBR static unlit", staticShaderStages!"mesh_pbr_frag_unlit.spv"(), staticShaderStages!"mesh_pbr_frag_unlit_oit.spv"(), renderPass);
+        result.unskinned.pbr.ibl = createVariants!(false, "mesh_pbr_frag.spv", "mesh_pbr_frag_oit.spv")("PBR static", renderPass);
+        result.unskinned.pbr.analytic = createVariants!(false, "mesh_pbr_frag_analytic.spv", "mesh_pbr_frag_oit_analytic.spv")("PBR static analytic sky", renderPass);
+        result.unskinned.pbr.none = createVariants!(false, "mesh_pbr_frag_nosky.spv", "mesh_pbr_frag_oit_nosky.spv")("PBR static no sky", renderPass);
+        result.unskinned.pbrCore.ibl = createVariants!(false, "mesh_pbr_frag_core.spv", "mesh_pbr_frag_core_oit.spv")("PBR static core", renderPass);
+        result.unskinned.pbrCore.analytic = createVariants!(false, "mesh_pbr_frag_core_analytic.spv", "mesh_pbr_frag_core_oit_analytic.spv")("PBR static core analytic sky", renderPass);
+        result.unskinned.pbrCore.none = createVariants!(false, "mesh_pbr_frag_core_nosky.spv", "mesh_pbr_frag_core_oit_nosky.spv")("PBR static core no sky", renderPass);
+        result.unskinned.lit = createVariants!(false, "mesh_pbr_frag_lit.spv", "mesh_pbr_frag_lit_oit.spv")("PBR static lit", renderPass);
+        result.unskinned.unlit = createVariants!(false, "mesh_pbr_frag_unlit.spv", "mesh_pbr_frag_unlit_oit.spv")("PBR static unlit", renderPass);
 
         createShadows!""(result, "PBR", shadowPass);
         return result;
@@ -285,26 +290,23 @@ private struct PbrPipelineBuilder
         auto result = new PbrPipelines;
         result.factory = pipelines;
 
-        auto skinnedPbr = shaderStages!"mesh_pbr_frag_godot.spv"();
-        auto staticPbr = staticShaderStages!"mesh_pbr_frag_godot.spv"();
+        result.skinned.pbr.ibl = createVariants!(true, "mesh_pbr_frag_godot.spv", "mesh_pbr_frag_oit_godot.spv")("Godot", renderPass);
+        result.skinned.pbr.analytic = createVariants!(true, "mesh_pbr_frag_analytic_godot.spv", "mesh_pbr_frag_oit_analytic_godot.spv")("Godot analytic sky", renderPass);
+        result.skinned.pbr.none = createVariants!(true, "mesh_pbr_frag_nosky_godot.spv", "mesh_pbr_frag_oit_nosky_godot.spv")("Godot no sky", renderPass);
+        result.skinned.pbrCore.ibl = createVariants!(true, "mesh_pbr_frag_core_godot.spv", "mesh_pbr_frag_core_oit_godot.spv")("Godot core", renderPass);
+        result.skinned.pbrCore.analytic = createVariants!(true, "mesh_pbr_frag_core_analytic_godot.spv", "mesh_pbr_frag_core_oit_analytic_godot.spv")("Godot core analytic sky", renderPass);
+        result.skinned.pbrCore.none = createVariants!(true, "mesh_pbr_frag_core_nosky_godot.spv", "mesh_pbr_frag_core_oit_nosky_godot.spv")("Godot core no sky", renderPass);
+        result.skinned.lit = createVariants!(true, "mesh_pbr_frag_lit_godot.spv", "mesh_pbr_frag_lit_oit_godot.spv")("Godot lit", renderPass);
+        result.skinned.unlit = createVariants!(true, "mesh_pbr_frag_unlit_godot.spv", "mesh_pbr_frag_unlit_oit_godot.spv")("Godot unlit", renderPass);
 
-        result.skinned.pbr.ibl = createVariants("Godot", skinnedPbr, shaderStages!"mesh_pbr_frag_oit_godot.spv"(), renderPass);
-        result.skinned.pbr.analytic = createVariants("Godot analytic sky", shaderStages!"mesh_pbr_frag_analytic_godot.spv"(), shaderStages!"mesh_pbr_frag_oit_analytic_godot.spv"(), renderPass);
-        result.skinned.pbr.none = createVariants("Godot no sky", shaderStages!"mesh_pbr_frag_nosky_godot.spv"(), shaderStages!"mesh_pbr_frag_oit_nosky_godot.spv"(), renderPass);
-        result.skinned.pbrCore.ibl = createVariants("Godot core", shaderStages!"mesh_pbr_frag_core_godot.spv"(), shaderStages!"mesh_pbr_frag_core_oit_godot.spv"(), renderPass);
-        result.skinned.pbrCore.analytic = createVariants("Godot core analytic sky", shaderStages!"mesh_pbr_frag_core_analytic_godot.spv"(), shaderStages!"mesh_pbr_frag_core_oit_analytic_godot.spv"(), renderPass);
-        result.skinned.pbrCore.none = createVariants("Godot core no sky", shaderStages!"mesh_pbr_frag_core_nosky_godot.spv"(), shaderStages!"mesh_pbr_frag_core_oit_nosky_godot.spv"(), renderPass);
-        result.skinned.lit = createVariants("Godot lit", shaderStages!"mesh_pbr_frag_lit_godot.spv"(), shaderStages!"mesh_pbr_frag_lit_oit_godot.spv"(), renderPass);
-        result.skinned.unlit = createVariants("Godot unlit", shaderStages!"mesh_pbr_frag_unlit_godot.spv"(), shaderStages!"mesh_pbr_frag_unlit_oit_godot.spv"(), renderPass);
-
-        result.unskinned.pbr.ibl = createVariants("Godot static", staticPbr, staticShaderStages!"mesh_pbr_frag_oit_godot.spv"(), renderPass);
-        result.unskinned.pbr.analytic = createVariants("Godot static analytic sky", staticShaderStages!"mesh_pbr_frag_analytic_godot.spv"(), staticShaderStages!"mesh_pbr_frag_oit_analytic_godot.spv"(), renderPass);
-        result.unskinned.pbr.none = createVariants("Godot static no sky", staticShaderStages!"mesh_pbr_frag_nosky_godot.spv"(), staticShaderStages!"mesh_pbr_frag_oit_nosky_godot.spv"(), renderPass);
-        result.unskinned.pbrCore.ibl = createVariants("Godot static core", staticShaderStages!"mesh_pbr_frag_core_godot.spv"(), staticShaderStages!"mesh_pbr_frag_core_oit_godot.spv"(), renderPass);
-        result.unskinned.pbrCore.analytic = createVariants("Godot static core analytic sky", staticShaderStages!"mesh_pbr_frag_core_analytic_godot.spv"(), staticShaderStages!"mesh_pbr_frag_core_oit_analytic_godot.spv"(), renderPass);
-        result.unskinned.pbrCore.none = createVariants("Godot static core no sky", staticShaderStages!"mesh_pbr_frag_core_nosky_godot.spv"(), staticShaderStages!"mesh_pbr_frag_core_oit_nosky_godot.spv"(), renderPass);
-        result.unskinned.lit = createVariants("Godot static lit", staticShaderStages!"mesh_pbr_frag_lit_godot.spv"(), staticShaderStages!"mesh_pbr_frag_lit_oit_godot.spv"(), renderPass);
-        result.unskinned.unlit = createVariants("Godot static unlit", staticShaderStages!"mesh_pbr_frag_unlit_godot.spv"(), staticShaderStages!"mesh_pbr_frag_unlit_oit_godot.spv"(), renderPass);
+        result.unskinned.pbr.ibl = createVariants!(false, "mesh_pbr_frag_godot.spv", "mesh_pbr_frag_oit_godot.spv")("Godot static", renderPass);
+        result.unskinned.pbr.analytic = createVariants!(false, "mesh_pbr_frag_analytic_godot.spv", "mesh_pbr_frag_oit_analytic_godot.spv")("Godot static analytic sky", renderPass);
+        result.unskinned.pbr.none = createVariants!(false, "mesh_pbr_frag_nosky_godot.spv", "mesh_pbr_frag_oit_nosky_godot.spv")("Godot static no sky", renderPass);
+        result.unskinned.pbrCore.ibl = createVariants!(false, "mesh_pbr_frag_core_godot.spv", "mesh_pbr_frag_core_oit_godot.spv")("Godot static core", renderPass);
+        result.unskinned.pbrCore.analytic = createVariants!(false, "mesh_pbr_frag_core_analytic_godot.spv", "mesh_pbr_frag_core_oit_analytic_godot.spv")("Godot static core analytic sky", renderPass);
+        result.unskinned.pbrCore.none = createVariants!(false, "mesh_pbr_frag_core_nosky_godot.spv", "mesh_pbr_frag_core_oit_nosky_godot.spv")("Godot static core no sky", renderPass);
+        result.unskinned.lit = createVariants!(false, "mesh_pbr_frag_lit_godot.spv", "mesh_pbr_frag_lit_oit_godot.spv")("Godot static lit", renderPass);
+        result.unskinned.unlit = createVariants!(false, "mesh_pbr_frag_unlit_godot.spv", "mesh_pbr_frag_unlit_oit_godot.spv")("Godot static unlit", renderPass);
 
         createShadows!"_godot"(result, "Godot", shadowPass);
         return result;
@@ -398,8 +400,15 @@ private struct PbrPipelineBuilder
         ];
     }
 
-    private PbrPipelineVariants createVariants(string prefix, ShaderDecl[] stages, ShaderDecl[] oitStages, RenderPass renderPass)
+    private PbrPipelineVariants createVariants(bool skinned, string baseSpv, string oitSpv)(
+        string prefix, RenderPass renderPass)
     {
+        auto stages = skinned ? shaderStages!baseSpv() : staticShaderStages!baseSpv();
+        auto oitStages = skinned ? shaderStages!oitSpv() : staticShaderStages!oitSpv();
+        auto ghostStages = skinned
+            ? shaderStages!(ghostSpv!baseSpv)(ghostFragmentPush)
+            : staticShaderStages!(ghostSpv!baseSpv)(ghostFragmentPush);
+
         VkDynamicState[] dynamicStates = [VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE, VK_DYNAMIC_STATE_FRONT_FACE];
 
         PipelineKey declare(string suffix, ShaderDecl[] techniqueStages, FixedState state)
@@ -451,6 +460,17 @@ private struct PbrPipelineBuilder
             blendEnable: VK_TRUE,
             depthWriteEnable: VK_FALSE,
         ));
+        const ghostBlend = declare(" ghost blend", ghostStages, FixedState(
+            frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            blendEnable: VK_TRUE,
+            depthWriteEnable: VK_FALSE,
+        ));
+        const doubleSidedGhostBlend = declare(" double sided ghost blend", ghostStages, FixedState(
+            frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            cullMode: VK_CULL_MODE_NONE,
+            blendEnable: VK_TRUE,
+            depthWriteEnable: VK_FALSE,
+        ));
         const oit = declare(" oit", oitStages, FixedState(
             frontFace: VK_FRONT_FACE_COUNTER_CLOCKWISE,
             depthWriteEnable: VK_FALSE,
@@ -468,6 +488,8 @@ private struct PbrPipelineBuilder
         result.doubleSided = LazyPipeline(pipelines, doubleSided, renderPass, 1);
         result.blend = LazyPipeline(pipelines, blend, renderPass, 1);
         result.doubleSidedBlend = LazyPipeline(pipelines, doubleSidedBlend, renderPass, 1);
+        result.ghostBlend = LazyPipeline(pipelines, ghostBlend, renderPass, 1);
+        result.doubleSidedGhostBlend = LazyPipeline(pipelines, doubleSidedGhostBlend, renderPass, 1);
         result.oit = LazyPipeline(pipelines, oit, renderPass, 1);
         result.doubleSidedOit = LazyPipeline(pipelines, doubleSidedOit, renderPass, 1);
         result.depthBiasedOpaque = LazyPipeline(pipelines, depthBiasedOpaque, renderPass, 1);
@@ -678,4 +700,11 @@ PbrPipelineSet createPbrPipelineSet(
         result.sets[PbrProfile.godot] = builder.createGodotPipelines(renderPass, shadowPass);
 
     return result;
+}
+
+unittest
+{
+    assert(ghostSpv!"mesh_pbr_frag.spv" == "mesh_pbr_frag_ghost.spv");
+    assert(ghostSpv!"mesh_pbr_frag_core_oit_godot.spv" == "mesh_pbr_frag_core_oit_godot_ghost.spv");
+    assert(ghostFragmentPush.offset == Matrix4x4f.sizeof);
 }

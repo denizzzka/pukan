@@ -65,7 +65,7 @@ struct PbrVariant
 {
     enum Mode { pbr, pbrCore, lit, unlit }
     enum Sky { ibl, analytic, none }
-    enum State { opaque, doubleSided, blend, doubleSidedBlend, oit, doubleSidedOit }
+    enum State { opaque, doubleSided, blend, doubleSidedBlend, oit, doubleSidedOit, ghostBlend, doubleSidedGhostBlend }
     enum Shadow { none, normal, mask }
 
     bool skinned;
@@ -156,6 +156,8 @@ struct PbrPipelineVariants
     LazyPipeline doubleSided;
     LazyPipeline blend;
     LazyPipeline doubleSidedBlend;
+    LazyPipeline ghostBlend;
+    LazyPipeline doubleSidedGhostBlend;
     LazyPipeline oit;
     LazyPipeline doubleSidedOit;
     /// Surface pipeline for a mesh that requests a depth bias, for geometry
@@ -315,6 +317,8 @@ final class PbrPipelines
             case PbrVariant.State.doubleSided: variants.doubleSided.request(); break;
             case PbrVariant.State.blend: variants.blend.request(); break;
             case PbrVariant.State.doubleSidedBlend: variants.doubleSidedBlend.request(); break;
+            case PbrVariant.State.ghostBlend: variants.ghostBlend.request(); break;
+            case PbrVariant.State.doubleSidedGhostBlend: variants.doubleSidedGhostBlend.request(); break;
             case PbrVariant.State.oit: variants.oit.request(); break;
             case PbrVariant.State.doubleSidedOit: variants.doubleSidedOit.request(); break;
         }

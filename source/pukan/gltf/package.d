@@ -1177,12 +1177,15 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         drawingBufferFilling(buf, trans, frameSet, phase, 0);
     }
 
+    /// A non-negative `ghostAlpha` draws the model with a translucent shader
+    /// variant; the multiplier reaches its fragment stage as a push constant.
     void drawingBufferFilling(
         VkCommandBuffer buf,
         Matrix4x4f trans,
         VkDescriptorSet frameSet,
         DrawPhase phase,
         size_t sceneIndex,
+        float ghostAlpha = -1,
     )
     {
         static struct MeshDraw
@@ -1193,6 +1196,7 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         }
 
         MeshDraw[] draws;
+        const bool ghost = ghostAlpha >= 0;
         // The node chain is what `applyWinding` baked into `mesh.mirrored`
         const placedMirror = trans.mirrors;
         auto root = sceneRoot(sceneIndex);
@@ -1227,13 +1231,13 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
 
             foreach(draw; draws)
             {
-                if(!matchesPhase(draw.mesh, phase))
+                if(!matchesPhase(draw.mesh, phase, ghost))
                     continue;
 
                 //TODO: batch skinned meshes that share a pose
                 if(draw.mesh.hasSkin)
                 {
-                    draw.mesh.draw(buf, selectPipeline(draw.mesh, phase, buf), draw.trans, frameSet);
+                    draw.mesh.draw(buf, selectPipeline(draw.mesh, phase, buf, ghostAlpha), draw.trans, frameSet);
                     continue;
                 }
 
@@ -1247,17 +1251,17 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
             }
 
             foreach(mesh; order)
-                mesh.drawBatch(buf, selectPipeline(mesh, phase, buf), groups[mesh], frameSet);
+                mesh.drawBatch(buf, selectPipeline(mesh, phase, buf, ghostAlpha), groups[mesh], frameSet);
         }
         else
             foreach(draw; draws)
-                if(matchesPhase(draw.mesh, phase))
-                    draw.mesh.draw(buf, selectPipeline(draw.mesh, phase, buf), draw.trans, frameSet);
+                if(matchesPhase(draw.mesh, phase, ghost))
+                    draw.mesh.draw(buf, selectPipeline(draw.mesh, phase, buf, ghostAlpha), draw.trans, frameSet);
     }
 
-    private static DrawSubject drawSubject(const MeshClass mesh, DrawPhase phase)
+    private static DrawSubject drawSubject(const MeshClass mesh, DrawPhase phase, bool ghost = false)
     {
-        const blended = !plainShading && mesh.alphaMode == AlphaMode.blend;
+        const blended = !plainShading && (ghost || mesh.alphaMode == AlphaMode.blend);
         const transmissive = !plainShading && mesh.material.transmission.x > 0.0f;
         const ownPass = transmissive && transmissionPass;
 
@@ -1272,8 +1276,11 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         );
     }
 
-    private static bool matchesPhase(const MeshClass mesh, DrawPhase phase)
+    private static bool matchesPhase(const MeshClass mesh, DrawPhase phase, bool ghost = false)
     {
+        if(ghost)
+            return phase == DrawPhase.blended;
+
         const blended = !plainShading && mesh.alphaMode == AlphaMode.blend;
         const transmissive = !plainShading && mesh.material.transmission.x > 0.0f;
         // Without its own pass, a transmissive mesh draws where the opaque ones do
@@ -1300,6 +1307,7 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
         DrawPhase phase,
         LightingMode mode = lightingMode,
         bool oit = oitPass,
+        bool ghost = false,
     )
     {
         if(phase == DrawPhase.shadow)
@@ -1309,14 +1317,14 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
 
         auto modes = mesh.hasSkin ? &pipelines.skinned : &pipelines.unskinned;
 
-        if(plainShading)
+        if(plainShading && !ghost)
             return mesh.doubleSided ? &modes.lit.doubleSided : &modes.lit.opaque;
 
         if(mesh.material.mode == MaterialMode.unlit || mode == LightingMode.unlit)
-            return selectVariantSlot(modes.unlit, mesh, oit);
+            return selectVariantSlot(modes.unlit, mesh, oit, ghost);
 
         if(mesh.material.mode == MaterialMode.lit)
-            return selectVariantSlot(modes.lit, mesh, oit);
+            return selectVariantSlot(modes.lit, mesh, oit, ghost);
 
         auto pbr = mesh.material.needsExtendedShading ? &modes.pbr : &modes.pbrCore;
 
@@ -1329,11 +1337,14 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
             return mesh.doubleSided ? &variants.depthBiasedDoubleSided
                                     : &variants.depthBiasedOpaque;
 
-        return selectVariantSlot(*variants, mesh, oit);
+        return selectVariantSlot(*variants, mesh, oit, ghost);
     }
 
-    private static LazyPipeline* selectVariantSlot(ref PbrPipelineVariants variants, const MeshClass mesh, bool oit)
+    private static LazyPipeline* selectVariantSlot(ref PbrPipelineVariants variants, const MeshClass mesh, bool oit, bool ghost = false)
     {
+        if(ghost)
+            return mesh.doubleSided ? &variants.doubleSidedGhostBlend : &variants.ghostBlend;
+
         if(mesh.alphaMode == AlphaMode.blend)
         {
             if(oit)
@@ -1347,11 +1358,15 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
 
     /// Resolves the pipeline of one draw; an active pass may claim it and
     /// leaves its data in the command buffer for the draw that follows
-    private GraphicsPipelineCfg selectPipeline(const MeshClass mesh, DrawPhase phase, VkCommandBuffer buf)
+    private GraphicsPipelineCfg selectPipeline(const MeshClass mesh, DrawPhase phase, VkCommandBuffer buf,
+        float ghostAlpha = -1)
     {
-        if(activeCustomPass !is null)
+        const bool ghost = ghostAlpha >= 0;
+
+        // A pass-data block would overwrite the ghost multiplier at the same offset.
+        if(!ghost && activeCustomPass !is null)
         {
-            auto over = activeCustomPass.overridePipeline(drawSubject(mesh, phase));
+            auto over = activeCustomPass.overridePipeline(drawSubject(mesh, phase, ghost));
 
             if(over.claimed)
             {
@@ -1365,7 +1380,13 @@ class GlTF : DrawableByVulkan, Blended, Bounded, PipelineWarmup, MeshParts
             }
         }
 
-        return selectPipelineSlot(mesh, phase).get(mesh.name);
+        auto cfg = selectPipelineSlot(mesh, phase, lightingMode, oitPass, ghost).get(mesh.name);
+
+        if(ghost)
+            vkCmdPushConstants(buf, cfg.pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                passDataOffset, float.sizeof, &ghostAlpha);
+
+        return cfg;
     }
 
     void warmPipelines(bool shadows)

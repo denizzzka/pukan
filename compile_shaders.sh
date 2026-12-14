@@ -26,6 +26,10 @@ pbr_frag() {
     local name="$1"
     shift
     glslc ${TGT} ${INCLUDES} -fshader-stage=frag "$@" source/pukan/shaders/mesh_pbr.frag -o "compiled_shaders/${name}.spv"
+    # The section pass already owns a fragment push block at the same offset.
+    if [[ " $* " != *" -DSECTION "* ]]; then
+        glslc ${TGT} ${INCLUDES} -DGHOST_ALPHA -fshader-stage=frag "$@" source/pukan/shaders/mesh_pbr.frag -o "compiled_shaders/${name}_ghost.spv"
+    fi
 }
 
 for flavor in gltf godot; do
