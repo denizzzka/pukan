@@ -156,7 +156,10 @@ struct PbrPipelineVariants
     LazyPipeline doubleSided;
     LazyPipeline blend;
     LazyPipeline doubleSidedBlend;
+    /// Translucent variant whose alpha comes from the `ghostAlpha` push constant.
     LazyPipeline ghostBlend;
+
+    /// The same variant with back-face culling off.
     LazyPipeline doubleSidedGhostBlend;
     LazyPipeline oit;
     LazyPipeline doubleSidedOit;
