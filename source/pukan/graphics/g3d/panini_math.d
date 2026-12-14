@@ -12,16 +12,19 @@ float paniniExtent(float d, float halfFov)
     return d * sin(halfFov) / (d + cos(halfFov) + 1.0f);
 }
 
+/// Projected horizontal coordinate of a direction in the Panini frame.
 float paniniX(float theta, float phi, float d)
 {
     return d * sin(theta) / (d + cos(theta) + cos(phi));
 }
 
+/// Projected vertical coordinate of the same direction.
 float paniniY(float theta, float phi, float d)
 {
     return sin(phi) / (d + cos(theta) + cos(phi));
 }
 
+/// Solves theta for a projected horizontal coordinate.
 float invertTheta(float target, float halfFov, float d)
 {
     float lo = 0.0f;
@@ -37,6 +40,7 @@ float invertTheta(float target, float halfFov, float d)
     return 0.5f * (lo + hi);
 }
 
+/// Solves phi for a projected vertical coordinate at a given theta.
 float invertPhi(float theta, float target, float d)
 {
     float lo = -0.5f * PI;
@@ -69,6 +73,7 @@ Vector paniniDirection(float nx, float ny, float d, float squeeze,
     );
 }
 
+/// Direction in the Panini local frame, as returned by `paniniDirection`.
 struct Vector
 {
     float x;
