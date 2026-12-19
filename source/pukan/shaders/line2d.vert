@@ -14,8 +14,10 @@ layout(location = 0) out vec4 fragColor;
 
 vec4 toClip(vec4 point)
 {
+    // Vulkan NDC +Y points down the framebuffer, so a top-left pixel y grows
+    // towards +1, not -1.
     return vec4(point.x / pc.viewport.x * 2.0 - 1.0,
-                1.0 - point.y / pc.viewport.y * 2.0,
+                point.y / pc.viewport.y * 2.0 - 1.0,
                 point.z,
                 1.0);
 }
