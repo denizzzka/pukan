@@ -1660,13 +1660,13 @@ auto createDemoTree(
             scene.swapChain.imageExtent);
         line2dTested.setLines([
             LineInstance2D(
-                Vector4f(80, 440, 0.98f, 5),
-                Vector4f(560, 440, 0.98f, 5),
+                Vector4f(80, 300, 0.001f, 5),
+                Vector4f(560, 300, 0.001f, 5),
                 Vector4f(0.2f, 0.4f, 1.0f, 1.0f),
             ),
             LineInstance2D(
-                Vector4f(80, 540, 0.02f, 5),
-                Vector4f(560, 540, 0.02f, 5),
+                Vector4f(80, 320, 0.98f, 5),
+                Vector4f(560, 320, 0.98f, 5),
                 Vector4f(1.0f, 0.8f, 0.1f, 1.0f),
             ),
         ]);
