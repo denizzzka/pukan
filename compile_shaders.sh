@@ -71,6 +71,7 @@ glslc ${TGT} ${INCLUDES} -fshader-stage=frag source/pukan/shaders/depth_resolve.
 glslc ${TGT} ${INCLUDES} -fshader-stage=frag source/pukan/shaders/mesh_fragment.glsl -o compiled_shaders/mesh_frag.spv
 glslc ${TGT} ${INCLUDES} -DHAS_NORMAL -fshader-stage=frag source/pukan/shaders/mesh_fragment.glsl -o compiled_shaders/mesh_lit_frag.spv
 glslc ${TGT} -fshader-stage=vertex source/pukan/shaders/line.vert -o compiled_shaders/line_vert.spv
+glslc ${TGT} -fshader-stage=vertex source/pukan/shaders/line2d.vert -o compiled_shaders/line2d_vert.spv
 glslc ${TGT} -fshader-stage=vertex source/pukan/shaders/ui.vert -o compiled_shaders/ui_vert.spv
 glslc ${TGT} -fshader-stage=frag source/pukan/shaders/ui.frag -o compiled_shaders/ui_frag.spv
 glslc ${TGT} -fshader-stage=frag source/pukan/shaders/line.frag -o compiled_shaders/line_frag.spv

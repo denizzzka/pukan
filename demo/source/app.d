@@ -7,6 +7,7 @@ import pukan.graphics.g3d.material: runtimeMaterialOverride;
 import pukan.graphics.g3d.pbr.pipelines: LightingMode, lightingMode;
 import pukan.graphics.g3d.scene_tree;
 import pukan.graphics.g3d.section: SectionPass;
+import pukan.graphics.g3d.primitives_tree.lines: LineRenderer2D, LineInstance2D;
 import pukan.graphics.g3d.primitives_tree.cylinder: CylinderGroup, CylinderGroupFlag, CylinderGroupFlags, CylinderInstance, CylinderRenderer;
 import pukan.graphics.g3d.primitives_tree.mesh: LitVertex;
 import pukan.graphics.g3d.primitives_tree.sphere: SphereGroup, SphereInstance, SphereRenderer;
@@ -78,6 +79,7 @@ void main(string[] args) {
     string materialMode = "authored";
     string[] sampleNames;
     string screenshotPath;
+    bool line2d;
     string secondScreenshotPath;
     bool secondTarget;
     bool secondWindow;
@@ -101,6 +103,7 @@ void main(string[] args) {
         "material-mode", "authored, pbr, lit or unlit", &materialMode,
         "sample", "show only this sample, repeatable", &sampleNames,
         "screenshot", "save the captured frame to this PNG", &screenshotPath,
+        "line2d", "draw Vulkan 2D lines above and between objects", &line2d,
         "second-target", "draw the scene into a second offscreen target", &secondTarget,
         "second-window", "open a second window with its own camera", &secondWindow,
         "second-screenshot", "save the second target's frame to this PNG", &secondScreenshotPath,
@@ -485,7 +488,11 @@ void main(string[] args) {
     Bone* litCubeRotator;
     LineRenderer extendedLine;
     LineRenderer overlayLine;
-    scope tree = createDemoTree(device, scene, *frameBuilder, *initBuf, cubeRotator, litCubeRotator, extendedLine, overlayLine);
+    LineRenderer2D line2dTested;
+    LineRenderer2D line2dOverlay;
+    scope tree = createDemoTree(device, scene, *frameBuilder, *initBuf, cubeRotator,
+        litCubeRotator, extendedLine, overlayLine, line2d,
+        line2dTested, line2dOverlay);
     scope(exit) tree.destroy;
 
     auto startupStart = MonoTime.currTime;
@@ -738,6 +745,11 @@ void main(string[] args) {
 
             extendedLine.setViewport(renderTarget.extent);
             overlayLine.setViewport(renderTarget.extent);
+            if(line2d)
+            {
+                line2dTested.setViewport(renderTarget.extent);
+                line2dOverlay.setViewport(renderTarget.extent);
+            }
 
             if(sectionPass !is null && sectionPass.enabled)
             {
@@ -1375,6 +1387,9 @@ auto createDemoTree(
     out Bone* litCubeRotator,
     out LineRenderer extendedLine,
     out LineRenderer overlayLine,
+    bool line2d,
+    out LineRenderer2D line2dTested,
+    out LineRenderer2D line2dOverlay,
 )
 {
     auto tree = new SceneTree;
@@ -1634,6 +1649,42 @@ auto createDemoTree(
 
         auto overlayBranch = overlayTree.addChild(overlayLine.pipelineCfg);
         overlayBranch.addChild(cast(DrawablePrimitive) overlayLine);
+    }
+
+    if(line2d)
+    {
+        // Screen-space lines: same pixels for draw and mouse pick. The clip z
+        // keeps depth-tested lines behind or in front of the demo objects.
+        line2dTested = new LineRenderer2D(
+            device, scene.pipelineFactory, scene.renderPass,
+            scene.swapChain.imageExtent);
+        line2dTested.setLines([
+            LineInstance2D(
+                Vector4f(80, 440, 0.98f, 5),
+                Vector4f(560, 440, 0.98f, 5),
+                Vector4f(0.2f, 0.4f, 1.0f, 1.0f),
+            ),
+            LineInstance2D(
+                Vector4f(80, 540, 0.02f, 5),
+                Vector4f(560, 540, 0.02f, 5),
+                Vector4f(1.0f, 0.8f, 0.1f, 1.0f),
+            ),
+        ]);
+        auto testedBranch = primitTree.addChild(line2dTested.pipelineCfg);
+        testedBranch.addChild(cast(DrawablePrimitive) line2dTested);
+
+        line2dOverlay = new LineRenderer2D(
+            device, scene.pipelineFactory, scene.renderPass,
+            scene.swapChain.imageExtent, true);
+        line2dOverlay.setLines([
+            LineInstance2D(
+                Vector4f(80, 90, 0.5f, 6),
+                Vector4f(560, 140, 0.5f, 6),
+                Vector4f(1.0f, 0.2f, 0.8f, 1.0f),
+            ),
+        ]);
+        auto overlay2dBranch = overlayTree.addChild(line2dOverlay.pipelineCfg);
+        overlay2dBranch.addChild(cast(DrawablePrimitive) line2dOverlay);
     }
 
     return tree;
