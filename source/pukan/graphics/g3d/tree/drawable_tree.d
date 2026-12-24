@@ -100,7 +100,12 @@ class DrawableTree(Payload) : DrawableByVulkan, PipelineWarmup
 
     void uploadToGPUImmediate(LogicalDevice device, CommandPool commandPool, scope VkCommandBuffer commandBuffer)
     {
-        forEachDrawablePayload((d) => d.uploadToGPUImmediate(device, commandPool, commandBuffer));
+        // Every uploadToGPUImmediate waits on its submit fence, so staging
+        // buffers can be freed at once instead of filling the upload heap.
+        forEachDrawablePayload((d) {
+            d.uploadToGPUImmediate(device, commandPool, commandBuffer);
+            device.releaseQueue.flushNow();
+        });
     }
 
     void warmPipelines(bool shadows)

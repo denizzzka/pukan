@@ -32,6 +32,16 @@ struct GltfLoadOptions
     bool extensions = true;
     /// Forces this mode on every material; negative keeps the authored one
     int modeOverride = -1;
+    /// Optional hook called for each glTF mesh name during parsing. Returning
+    /// false drops the mesh primitives and its node before any GPU buffer is
+    /// allocated. Mesh indices are preserved so node references stay valid.
+    bool delegate(string meshName) meshFilter = null;
+}
+
+/// Whether a mesh with this name passes the load options filter.
+bool shouldLoadMesh(string meshName, GltfLoadOptions options)
+{
+    return options.meshFilter is null || options.meshFilter(meshName);
 }
 
 /// Time spent loading one file, in nanoseconds.
@@ -420,6 +430,15 @@ unittest
         == "root" ~ std.path.dirSeparator ~ "textures/grass.webp");
 }
 
+/// Returns -1 if the mesh referenced by a node was dropped by the filter.
+private int filteredMeshIdx(int meshIdx, const(Mesh)[] meshes)
+    pure nothrow @safe
+{
+    if(meshIdx < 0 || cast(size_t) meshIdx >= meshes.length)
+        return -1;
+    return meshes[cast(size_t) meshIdx].primitives.length ? meshIdx : -1;
+}
+
 ///
 package GltfAsset loadGltfAsset(
     string filename,
@@ -472,28 +491,27 @@ package GltfAsset loadGltfAsset(
 
     foreach(mesh; json["meshes"])
     {
+        const name = mesh["name"].opt!string;
         Primitive[] primitives;
-        foreach(primitive; mesh["primitives"])
-        {
-            enforce(primitive["mode"].opt!ushort(4) == 4, "only supported mode = 4 (TRIANGLES)");
-            const indicesAccessorIdx = primitive["indices"].opt!int(-1);
+        if(shouldLoadMesh(name, options))
+            foreach(primitive; mesh["primitives"])
+            {
+                enforce(primitive["mode"].opt!ushort(4) == 4, "only supported mode = 4 (TRIANGLES)");
+                const indicesAccessorIdx = primitive["indices"].opt!int(-1);
 
-            Json material;
-            const materialIdx = primitive["material"].opt!int(-1);
-            if(materialIdx >= 0)
-                material = json["materials"][cast(size_t) materialIdx];
+                Json material;
+                const materialIdx = primitive["material"].opt!int(-1);
+                if(materialIdx >= 0)
+                    material = json["materials"][cast(size_t) materialIdx];
 
-            primitives ~= Primitive(
-                indicesAccessorIdx: indicesAccessorIdx,
-                attributes: primitive["attributes"],
-                material: material,
-            );
-        }
+                primitives ~= Primitive(
+                    indicesAccessorIdx: indicesAccessorIdx,
+                    attributes: primitive["attributes"],
+                    material: material,
+                );
+            }
 
-        ret.meshes ~= Mesh(
-            name: mesh["name"].opt!string,
-            primitives: primitives,
-        );
+        ret.meshes ~= Mesh(name: name, primitives: primitives);
     }
 
     const skins = "skins" in json;
@@ -526,7 +544,7 @@ package GltfAsset loadGltfAsset(
             trans: readNodeTrans(node),
             payload: NodePayload(
                 name: node["name"].opt!string,
-                meshIdx: node["mesh"].opt!int(-1),
+                meshIdx: filteredMeshIdx(node["mesh"].opt!int(-1), ret.meshes),
                 skinIdx: node["skin"].opt!int(-1),
             ),
         );
@@ -1136,4 +1154,25 @@ unittest
     bufDescr["uri"] = "data:application/octet-stream;base64,AAEC";
     bufDescr["byteLength"] = 3;
     assert(readBufUri("", bufDescr).buf == [ubyte(0), 1, 2]);
+}
+
+unittest
+{
+    GltfLoadOptions opts;
+    assert(shouldLoadMesh("rebar", opts));
+
+    opts.meshFilter = (string name) => name != "rebar" && name != "loops";
+    assert(shouldLoadMesh("concrete", opts));
+    assert(!shouldLoadMesh("rebar", opts));
+    assert(!shouldLoadMesh("loops", opts));
+
+    auto meshes = [
+        Mesh("concrete", [Primitive()]),
+        Mesh("rebar", []),
+        Mesh("loops", []),
+    ];
+    assert(filteredMeshIdx(0, meshes) == 0);
+    assert(filteredMeshIdx(1, meshes) == -1);
+    assert(filteredMeshIdx(2, meshes) == -1);
+    assert(filteredMeshIdx(5, meshes) == -1);
 }

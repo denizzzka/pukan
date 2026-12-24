@@ -107,6 +107,14 @@ final class ReleaseQueue
         }
     }
 
+    /// Immediate release for synchronous one-time uploads: the caller has
+    /// waited on the submit fence and no frame in flight can reference the
+    /// staging buffers. Keeps the small host-visible upload heap from filling.
+    void flushNow()
+    {
+        flush(0);
+    }
+
     /// Runs the queued releases no frame in flight can still reference
     void flush(uint framesInFlight)
     {

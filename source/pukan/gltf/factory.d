@@ -7,6 +7,7 @@ import pukan.graphics.g3d.pbr.pipelines: PbrPipelines, PbrProfile, pipelineWarmu
 import pukan.vulkan.bindings;
 import pukan.vulkan.requirements: FormatRequirement, ImageFormatRequirement, Requirement;
 import std.conv: to;
+import std.format: format;
 import std.meta: AliasSeq;
 
 /// Caches parsed glTF assets and creates instances from them. An instance is
@@ -55,8 +56,12 @@ class GltfFactory
     {
         assert(pbr.device);
 
+        const filterKey = loadOptions.meshFilter is null
+            ? "all"
+            : format("%s:%s", cast(size_t) loadOptions.meshFilter.funcptr,
+                     cast(size_t) loadOptions.meshFilter.ptr);
         const key = filename ~ "|" ~ loadOptions.extensions.to!string ~
-            "|" ~ loadOptions.modeOverride.to!string;
+            "|" ~ loadOptions.modeOverride.to!string ~ "|" ~ filterKey;
 
         GltfAsset asset;
 
